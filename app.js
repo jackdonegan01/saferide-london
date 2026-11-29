@@ -572,6 +572,7 @@ function togglePanel(which) {
     const open = panel === which && $(panel).hidden;
     $(panel).hidden = !open;
     $(panel).style.transform = '';
+    $(panel).classList.remove('on-page'); // always opens on its main page
     $(btn).setAttribute('aria-expanded', String(open));
     $(btn).classList.toggle('is-active', open);
     anyOpen ||= open;
@@ -651,30 +652,45 @@ for (const b of document.querySelectorAll('[data-theme-pref]')) {
 }
 renderThemePref();
 
-// Settings > Privacy and Help: what leaves the phone and where it goes, and a
-// way to report a problem (a public GitHub issue).
+// Settings > Privacy and Report a problem, as menu rows. Privacy opens as a
+// page of its own inside the panel; reporting goes to a public GitHub issue.
 const ISSUES = 'https://github.com/jackdonegan01/saferide-london/issues/new';
 function issueUrl(title, body) {
   return `${ISSUES}?${new URLSearchParams({ title, body: `${body}\n\n**Device:** ${navigator.userAgent}` })}`;
 }
+const MENU_ICON = (d) => `<svg class="menu-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 $('#settingsPanel').insertAdjacentHTML('beforeend', `
-  <h3>Privacy</h3>
-  <div class="privacy">
-    <p>No account, ads or tracking. Your settings and recent searches stay on this device, and directions are spoken by your phone.</p>
-    <p>To find places and plan routes, the app uses free public services. They may keep logs of requests, including your IP address:</p>
-    <ul>
-      <li><b>Search:</b> what you type, and any point you drop on the map, go to Photon (komoot).</li>
-      <li><b>Routes:</b> your start, destination and the points between go to the OSRM routing server (FOSSGIS), or BRouter as a backup.</li>
-      <li><b>Map:</b> the area you're looking at loads from OpenFreeMap, and the elevation chart from AWS terrain tiles (or Open-Meteo).</li>
-      <li><b>The app itself</b> loads from GitHub Pages, and its map software from unpkg.</li>
-    </ul>
-    <p>Your location only leaves the phone as the start of a route, including when a route is replanned because you've gone off it.</p>
-    <button class="btn btn-ghost panel-btn" id="clearRecent" type="button">Clear recent searches</button>
+  <div class="menu">
+    <button class="menu-row" id="privacyRow" type="button"><span>Privacy</span>${MENU_ICON('M9 5l7 7-7 7')}</button>
+    <a class="menu-row" id="reportGeneral" target="_blank" rel="noopener"
+      href="${esc(issueUrl('', '**What happened?**\n\n\n**Where?** (a street, junction or route name)\n'))}">
+      <span>Report a problem<small>On GitHub: needs a free account, and reports are public</small></span>${MENU_ICON('M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5')}
+    </a>
   </div>
-  <h3>Help</h3>
-  <a class="btn btn-ghost panel-btn" id="reportGeneral" target="_blank" rel="noopener"
-    href="${esc(issueUrl('', '**What happened?**\n\n\n**Where?** (a street, junction or route name)\n'))}">Report a problem</a>
-  <p class="credit">Opens a new issue on GitHub (you'll need a free account). Issues are public.</p>`);
+  <div class="panel-page" id="privacyPage">
+    <button class="page-back" id="privacyBack" type="button">${MENU_ICON('M15 5l-7 7 7 7')}Settings</button>
+    <h2>Privacy</h2>
+    <div class="privacy">
+      <p>No account, ads or tracking. Your settings and recent searches stay on this device, and directions are spoken by your phone.</p>
+      <p>To find places and plan routes, the app uses free public services. They may keep logs of requests, including your IP address:</p>
+      <ul>
+        <li><b>Search:</b> what you type, and any point you drop on the map, go to Photon (komoot).</li>
+        <li><b>Routes:</b> your start, destination and the points between go to the OSRM routing server (FOSSGIS), or BRouter as a backup.</li>
+        <li><b>Map:</b> the area you're looking at loads from OpenFreeMap, and the elevation chart from AWS terrain tiles (or Open-Meteo).</li>
+        <li><b>The app itself</b> loads from GitHub Pages, and its map software from unpkg.</li>
+      </ul>
+      <p>Your location only leaves the phone as the start of a route, including when a route is replanned because you've gone off it.</p>
+      <button class="btn btn-ghost panel-btn" id="clearRecent" type="button">Clear recent searches</button>
+    </div>
+  </div>`);
+function showSettingsPage(on) {
+  const panel = $('#settingsPanel');
+  panel.classList.toggle('on-page', on);
+  panel.scrollTop = 0;
+  (on ? $('#privacyBack') : $('#privacyRow')).focus();
+}
+$('#privacyRow').addEventListener('click', () => showSettingsPage(true));
+$('#privacyBack').addEventListener('click', () => showSettingsPage(false));
 $('#clearRecent').addEventListener('click', (e) => {
   store.set('recent', []);
   e.currentTarget.textContent = 'Recent searches cleared';
