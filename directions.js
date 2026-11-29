@@ -3,14 +3,16 @@
 // than it looked, then builds runs (stretches of one kind of infrastructure)
 // and turn-by-turn steps.
 
+// `color` is the one in use; the app swaps it between `light` and `dark` with the theme.
 export const CAT_INFO = {
-  protected: { label: 'Protected cycle track', short: 'Protected', color: '#00D24E', speed: 4.4, safe: true },
-  popup:     { label: 'Temporary protected lane', short: 'Pop-up lane', color: '#00D24E', speed: 4.4, safe: true },
-  park:      { label: 'Park route · closed at night', short: 'Park', color: '#0097A7', speed: 3.8, safe: true },
-  shared:    { label: 'Shared path · watch for pedestrians', short: 'Shared path', color: '#E8700E', speed: 3.3, safe: true },
-  lane:      { label: 'Painted cycle lane', short: 'Painted lane', color: '#2457F5', speed: 4.4, safe: false },
-  road:      { label: 'On-road, no cycle route', short: 'Road', color: '#E0525A', speed: 4.2, safe: false },
+  protected: { label: 'Protected cycle track', short: 'Protected', light: '#00D24E', dark: '#00D24E', speed: 4.4, safe: true },
+  popup:     { label: 'Temporary protected lane', short: 'Pop-up lane', light: '#00D24E', dark: '#00D24E', speed: 4.4, safe: true },
+  park:      { label: 'Park route · closed at night', short: 'Park', light: '#0097A7', dark: '#4DD0E1', speed: 3.8, safe: true },
+  shared:    { label: 'Shared path · watch for pedestrians', short: 'Shared path', light: '#E8700E', dark: '#E8700E', speed: 3.3, safe: true },
+  lane:      { label: 'Painted cycle lane', short: 'Painted lane', light: '#2457F5', dark: '#6E86FF', speed: 4.4, safe: false },
+  road:      { label: 'On-road, no cycle route', short: 'Road', light: '#E0525A', dark: '#FF6B6B', speed: 4.2, safe: false },
 };
+for (const info of Object.values(CAT_INFO)) info.color = info.light;
 
 const OSRM = 'https://routing.openstreetmap.de/routed-bike/route/v1/driving';
 const BROUTER = 'https://brouter.de/brouter';

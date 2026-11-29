@@ -2,7 +2,6 @@ import { SafeRouter, MODES } from './router.js';
 import { planRoute, CAT_INFO, fmtDist, fmtTime, pointAt, runAt, sliceRoute, bearing } from './directions.js';
 
 const LONDON_BBOX = [-0.56, 51.26, 0.36, 51.70];
-const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const PHOTON = 'https://photon.komoot.io';
 const SOURCE_MAP = 'https://www.google.com/maps/d/viewer?mid=1XlpvN9R-Wg7qZHyezO8y-eVlftr4e0WX';
 
@@ -40,10 +39,31 @@ const state = {
 let router = null;
 const routerReady = fetch('data/network.json').then((r) => r.json()).then((d) => { router = new SafeRouter(d); });
 
+// ---------- Theme ----------
+// Follows the device's light/dark setting, live. Each theme has its own base
+// map and the colours our overlays need to stand out on it.
+const THEMES = {
+  light: {
+    style: 'https://tiles.openfreemap.org/styles/liberty',
+    casing: '#ffffff', casingOpacity: 0.85, done: '#d5dae3', stepEdge: '#14213d',
+    ltn: '#5c6bc0', planned: '#c77dd6', construction: '#8a6d3b', arrive: '#14213d',
+  },
+  dark: {
+    style: 'https://tiles.openfreemap.org/styles/fiord',
+    casing: '#1b2130', casingOpacity: 0.7, done: '#6b7489', stepEdge: '#ffffff',
+    ltn: '#9fa8ff', planned: '#e0aaf0', construction: '#d1ae74', arrive: '#3d4a63',
+  },
+};
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+let theme = darkQuery.matches ? 'dark' : 'light';
+const T = () => THEMES[theme];
+const applyCatColors = () => { for (const info of Object.values(CAT_INFO)) info.color = info[theme]; };
+applyCatColors();
+
 // ---------- Map ----------
 const map = new maplibregl.Map({
   container: 'map',
-  style: STYLE_URL,
+  style: T().style,
   center: [-0.118, 51.509],
   zoom: 12,
   minZoom: 9,
@@ -63,41 +83,62 @@ const layerPrefs = store.get('layers', { ltn: true, planned: false, construction
 
 const lineWidth = (lo, hi) => ['interpolate', ['linear'], ['zoom'], 10, lo, 13, (lo + hi) / 2, 17, hi];
 
-map.on('load', async () => {
+const overlayData = Promise.all([
+  fetch('data/display.json').then((r) => r.json()),
+  fetch('data/ltn.json').then((r) => r.json()),
+]);
+
+// What's drawn on the route overlays, kept so a theme switch (which reloads the
+// base map and drops our layers) can put it all back.
+const overlay = { route: empty(), 'route-done-src': empty(), 'route-step-src': empty() };
+function setOverlay(id, data) {
+  overlay[id] = data;
+  map.getSource(id)?.setData(data);
+}
+
+map.on('load', () => {
   map.resize(); // in case the page was laid out while hidden
   // Start the credits collapsed (an ⓘ button) so they don't cover the map buttons on phones.
   const attrib = document.querySelector('.maplibregl-ctrl-attrib');
   attrib?.classList.remove('maplibregl-compact-show');
   attrib?.removeAttribute('open');
+  map.on('click', onMapClick);
+  for (const id of NET_LAYERS) {
+    map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
+  }
+});
+
+// Runs for the first base map and again after every theme switch.
+map.on('style.load', addOverlays);
+
+async function addOverlays() {
+  const [display, ltn] = await overlayData;
+  if (map.getSource('net')) return; // this style already has them
+  const t = T();
   // Draw above roads, bridges and buildings but under the labels.
   const styleLayers = map.getStyle().layers;
   const before = styleLayers[styleLayers.findLastIndex((l) => l.type !== 'symbol') + 1]?.id;
-  const [display, ltn] = await Promise.all([
-    fetch('data/display.json').then((r) => r.json()),
-    fetch('data/ltn.json').then((r) => r.json()),
-  ]);
   map.addSource('ltn', { type: 'geojson', data: ltn });
   map.addSource('net', { type: 'geojson', data: display });
-  map.addSource('route', { type: 'geojson', data: empty() });
-  map.addSource('route-done-src', { type: 'geojson', data: empty() });
-  map.addSource('route-step-src', { type: 'geojson', data: empty() });
+  for (const id of Object.keys(overlay)) map.addSource(id, { type: 'geojson', data: overlay[id] });
 
-  map.addLayer({ id: 'ltn-fill', type: 'fill', source: 'ltn', minzoom: 11, paint: { 'fill-color': '#5c6bc0', 'fill-opacity': 0.07 } }, before);
-  map.addLayer({ id: 'ltn-line', type: 'line', source: 'ltn', minzoom: 11, paint: { 'line-color': '#5c6bc0', 'line-opacity': 0.35, 'line-width': 1 } }, before);
-  for (const [id, color, dash] of [['planned', '#c77dd6', [2, 2]], ['construction', '#8a6d3b', [1, 1.5]]]) {
+  map.addLayer({ id: 'ltn-fill', type: 'fill', source: 'ltn', minzoom: 11, paint: { 'fill-color': t.ltn, 'fill-opacity': 0.08 } }, before);
+  map.addLayer({ id: 'ltn-line', type: 'line', source: 'ltn', minzoom: 11, paint: { 'line-color': t.ltn, 'line-opacity': 0.35, 'line-width': 1 } }, before);
+  for (const [id, dash] of [['planned', [2, 2]], ['construction', [1, 1.5]]]) {
     map.addLayer({
       id: 'net-' + id, type: 'line', source: 'net', filter: ['==', ['get', 'c'], id],
       layout: { 'line-cap': 'butt' },
-      paint: { 'line-color': color, 'line-width': lineWidth(1, 4), 'line-dasharray': dash, 'line-opacity': 0.8 },
+      paint: { 'line-color': t[id], 'line-width': lineWidth(1, 4), 'line-dasharray': dash, 'line-opacity': 0.8 },
     }, before);
   }
   const widths = { lane: [0.8, 2.5], park: [1.2, 4], shared: [1.2, 4], popup: [1.5, 5], protected: [1.8, 6] };
-  // A white edge keeps the routes readable over the colourful base map.
+  // An edge in the map's own tone keeps the routes readable over the base map.
   map.addLayer({
     id: 'net-casing', type: 'line', source: 'net', minzoom: 12,
     filter: ['in', ['get', 'c'], ['literal', NET_CATS]],
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#ffffff', 'line-width': lineWidth(2, 9), 'line-opacity': 0.85 },
+    paint: { 'line-color': t.casing, 'line-width': lineWidth(2, 9), 'line-opacity': t.casingOpacity },
   }, before);
   for (const c of NET_CATS) {
     map.addLayer({
@@ -110,12 +151,12 @@ map.on('load', async () => {
   map.addLayer({
     id: 'route-casing', type: 'line', source: 'route',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#ffffff', 'line-width': lineWidth(7, 14) },
+    paint: { 'line-color': t.casing, 'line-width': lineWidth(7, 14) },
   });
   map.addLayer({
     id: 'route-line', type: 'line', source: 'route', filter: ['!=', ['get', 'c'], 'road'],
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': ['match', ['get', 'c'], ...Object.entries(CAT_INFO).flatMap(([c, i]) => [c, i.color]), '#333'], 'line-width': lineWidth(4, 9) },
+    paint: { 'line-color': ['match', ['get', 'c'], ...Object.entries(CAT_INFO).flatMap(([c, i]) => [c, i.color]), '#888'], 'line-width': lineWidth(4, 9) },
   });
   map.addLayer({
     id: 'route-road', type: 'line', source: 'route', filter: ['==', ['get', 'c'], 'road'],
@@ -124,22 +165,27 @@ map.on('load', async () => {
   });
   map.addLayer({
     id: 'route-done', type: 'line', source: 'route-done-src', layout: { 'line-cap': 'round' },
-    paint: { 'line-color': '#d5dae3', 'line-width': lineWidth(5, 11) },
+    paint: { 'line-color': t.done, 'line-width': lineWidth(5, 11) },
   });
-  // Preview: a dark edge around the stretch of route the current step covers.
+  // Preview: an edge around the stretch of route the current step covers.
   map.addLayer({
     id: 'route-step', type: 'line', source: 'route-step-src',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#14213d', 'line-width': lineWidth(13, 24) },
+    paint: { 'line-color': t.stepEdge, 'line-width': lineWidth(13, 24) },
   }, 'route-line');
 
   applyLayerPrefs();
-  map.on('click', onMapClick);
-  for (const id of NET_LAYERS) {
-    map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
-    map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
-  }
-  if (state.route) drawRoute(state.route);
+  dimNetwork(!!state.route);
+}
+
+darkQuery.addEventListener('change', (e) => {
+  theme = e.matches ? 'dark' : 'light';
+  applyCatColors();
+  renderKey();
+  if (state.route && !nav.active) renderSummary(state.route);
+  if (nav.active) updateNav();
+  // A full reload of the base map; addOverlays then rebuilds our layers.
+  map.setStyle(T().style, { diff: false });
 });
 
 function empty() { return { type: 'FeatureCollection', features: [] }; }
@@ -153,7 +199,7 @@ function applyLayerPrefs() {
 
 function dimNetwork(dim) {
   for (const id of NET_LAYERS) if (map.getLayer(id)) map.setPaintProperty(id, 'line-opacity', dim ? 0.35 : 0.9);
-  if (map.getLayer('net-casing')) map.setPaintProperty('net-casing', 'line-opacity', dim ? 0.3 : 0.85);
+  if (map.getLayer('net-casing')) map.setPaintProperty('net-casing', 'line-opacity', dim ? 0.3 : T().casingOpacity);
 }
 
 // ---------- Markers ----------
@@ -173,11 +219,9 @@ const locEl = document.createElement('div');
 locEl.className = 'loc-dot';
 locEl.innerHTML = `<div class="cone" hidden></div>
   <svg class="nav-arrow" viewBox="0 0 88 88" width="88" height="88" aria-hidden="true">
-    <circle cx="44" cy="44" r="42" fill="#1a73e8" fill-opacity=".22"/>
-    <circle cx="44" cy="44" r="29" fill="#1a73e8" fill-opacity=".5"/>
-    <path d="M44 14 L44 55 L25 66 Z" fill="#ffffff"/>
-    <path d="M44 14 L63 66 L44 55 Z" fill="#d2e3fc"/>
-    <path d="M44 14 L63 66 L44 55 L25 66 Z" fill="none" stroke="#0b4fc4" stroke-width="2.5" stroke-linejoin="round"/>
+    <circle cx="44" cy="44" r="42" fill="#1a73e8" fill-opacity=".25"/>
+    <circle cx="44" cy="44" r="29" fill="#1a73e8" fill-opacity=".9"/>
+    <path d="M44 16 L62 63 L44 53 L26 63 Z" fill="#ffffff"/>
   </svg>`;
 const locMarker = new maplibregl.Marker({ element: locEl, rotationAlignment: 'map', pitchAlignment: 'viewport' });
 
@@ -406,9 +450,12 @@ $('#avoidCanals').addEventListener('change', (e) => { state.avoidCanals = e.targ
 const KEY_ITEMS = [
   ['protected', 6], ['popup', 5], ['shared', 4], ['park', 4], ['lane', 2.5],
 ];
-$('#keyList').innerHTML = KEY_ITEMS.map(([c, w]) =>
-  `<li><span class="key-line" style="height:${w}px;background:${CAT_INFO[c].color}"></span>${esc(CAT_INFO[c].label)}</li>`).join('') +
-  `<li><span class="key-line" style="height:5px;background:repeating-linear-gradient(90deg,${CAT_INFO.road.color} 0 6px,transparent 6px 9px)"></span>Your route on roads</li>`;
+function renderKey() {
+  $('#keyList').innerHTML = KEY_ITEMS.map(([c, w]) =>
+    `<li><span class="key-line" style="height:${w}px;background:${CAT_INFO[c].color}"></span>${esc(CAT_INFO[c].label)}</li>`).join('') +
+    `<li><span class="key-line" style="height:5px;background:repeating-linear-gradient(90deg,${CAT_INFO.road.color} 0 6px,transparent 6px 9px)"></span>Your route on roads</li>`;
+}
+renderKey();
 $('#keyBtn').addEventListener('click', () => {
   const p = $('#keyPanel');
   p.hidden = !p.hidden;
@@ -534,20 +581,18 @@ async function requestRoute({ keepView = false } = {}) {
 
 function clearRoute() {
   state.route = null;
-  if (map.getSource('route')) map.getSource('route').setData(empty());
+  setOverlay('route', empty());
   dimNetwork(false);
   $('#sheet').hidden = true;
   document.body.classList.remove('has-route');
 }
 
 function drawRoute(route) {
-  const src = map.getSource('route');
-  if (!src) return;
-  src.setData({
+  setOverlay('route', {
     type: 'FeatureCollection',
     features: route.runs.map((r) => ({ type: 'Feature', properties: { c: r.cat }, geometry: { type: 'LineString', coordinates: r.coords } })),
   });
-  map.getSource('route-done-src')?.setData(empty());
+  setOverlay('route-done-src', empty());
   dimNetwork(true);
 }
 
@@ -580,7 +625,7 @@ const ARROW = (angle, size = 20) => {
   return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" style="transform:rotate(${a}deg)"><path d="M12 20V5m0 0-6 6m6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 };
 const FLAG = (size = 20) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}"><path d="M5 21V4m0 0h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const stepColor = (cat) => (cat === 'arrive' ? '#14213d' : CAT_INFO[cat].color);
+const stepColor = (cat) => (cat === 'arrive' ? T().arrive : CAT_INFO[cat].color);
 
 function renderSummary(route) {
   const eta = new Date(Date.now() + route.seconds * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -731,14 +776,14 @@ function showPreviewStep(i) {
   $('#pvNext').textContent = last ? 'Done' : 'Next';
 
   const end = last ? s.at : s.at + s.length;
-  map.getSource('route-step-src')?.setData(last ? empty()
+  setOverlay('route-step-src', last ? empty()
     : { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: sliceRoute(route, s.at, end) } });
   const p = pointAt(route, s.at);
   pvDot.setLngLat(p).addTo(map);
   // Face the way you'll be riding after the turn (or arriving, at the end).
   const hdg = last ? bearing(pointAt(route, s.at - 30), p) : bearing(p, pointAt(route, s.at + 30));
   map.flyTo({
-    center: p, bearing: hdg, pitch: 45, zoom: 17, duration: 900,
+    center: p, bearing: hdg, pitch: 45, zoom: 17, duration: 2000,
     padding: { top: 150, bottom: 170, left: 0, right: 0 },
   });
 }
@@ -749,7 +794,7 @@ function exitPreview({ refit = true } = {}) {
   document.body.classList.remove('previewing');
   $('#navTop').hidden = true;
   $('#previewBar').hidden = true;
-  map.getSource('route-step-src')?.setData(empty());
+  setOverlay('route-step-src', empty());
   pvDot.remove();
   if (refit && state.route) fitRoute(state.route);
 }
@@ -929,7 +974,7 @@ function updateNav() {
   const done = [];
   for (let i = 0; i < route.along.length && route.along[i] < a; i++) done.push(route.coords[i]);
   done.push(pointAt(route, a));
-  map.getSource('route-done-src')?.setData(done.length > 1
+  setOverlay('route-done-src', done.length > 1
     ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: done } }
     : empty());
 
