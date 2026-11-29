@@ -718,6 +718,7 @@ async function reroute(lonlat) {
     state.from = keepFrom;
     renderField('from');
     nav.rerouting = false;
+    if (nav.active) updateNav(); // show the new directions without waiting for the next GPS fix
   }
 }
 
