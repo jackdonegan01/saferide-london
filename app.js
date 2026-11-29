@@ -1,6 +1,6 @@
 import { SafeRouter, MODES, isCanalName } from './router.js';
 import { planRoute, CAT_INFO, fmtDist, fmtTime, pointAt, runAt, sliceRoute, bearing } from './directions.js';
-import { unlockAudio, say, prefetch, stop as stopVoice } from './voice.js';
+import { unlockAudio, say, stop as stopVoice } from './voice.js';
 
 const LONDON_BBOX = [-0.56, 51.26, 0.36, 51.70];
 const PHOTON = 'https://photon.komoot.io';
@@ -1200,7 +1200,6 @@ function startNav() {
   if (preview.active) exitPreview({ refit: false });
   Object.assign(nav, { active: true, along: 0, off: 0, follow: true, spoken: new Set() });
   unlockAudio(); // from the Start tap, so announcements can play later
-  prefetch(['Rerouting', 'You have arrived']);
   document.body.classList.add('navigating');
   $('#navTop').hidden = false;
   $('#navBottom').hidden = false;
@@ -1359,13 +1358,6 @@ function updateNav() {
   if (nav.linesFor !== route) {
     nav.lines = voiceLines(route);
     nav.linesFor = route;
-    nav.prefetchedTo = -1;
-  }
-  // Keep the next few turns' audio fetched ahead.
-  if (nav.prefetchedTo < idx + 3) {
-    const upcoming = nav.lines.slice(Math.max(idx, nav.prefetchedTo + 1), idx + 4);
-    prefetch(upcoming.flatMap((l) => [l.far, l.now]));
-    nav.prefetchedTo = idx + 3;
   }
   if (next.cat === 'arrive' && remaining < 25) {
     if (!nav.spoken.has('arrive')) { nav.spoken.add('arrive'); speak('You have arrived'); }
@@ -1383,8 +1375,7 @@ function updateNav() {
 }
 
 // What's said for each step: a heads-up at a fixed distance (150, 100 or 50 m,
-// whichever fits before the turn), so each sentence is known in advance and its
-// audio can be fetched ahead; then the instruction itself as you reach it.
+// whichever fits before the turn), then the instruction itself as you reach it.
 function voiceLines(route) {
   return route.steps.map((s, i) => {
     const gap = s.at - (i ? route.steps[i - 1].at : 0);
