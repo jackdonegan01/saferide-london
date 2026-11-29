@@ -1,5 +1,5 @@
 import { SafeRouter, MODES } from './router.js';
-import { planRoute, CAT_INFO, fmtDist, fmtTime, pointAt, runAt, haversine, bearing } from './directions.js';
+import { planRoute, CAT_INFO, fmtDist, fmtTime, pointAt, runAt, sliceRoute, bearing } from './directions.js';
 
 const LONDON_BBOX = [-0.56, 51.26, 0.36, 51.70];
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
@@ -80,6 +80,7 @@ map.on('load', async () => {
   map.addSource('net', { type: 'geojson', data: display });
   map.addSource('route', { type: 'geojson', data: empty() });
   map.addSource('route-done-src', { type: 'geojson', data: empty() });
+  map.addSource('route-step-src', { type: 'geojson', data: empty() });
 
   map.addLayer({ id: 'ltn-fill', type: 'fill', source: 'ltn', minzoom: 11, paint: { 'fill-color': '#5c6bc0', 'fill-opacity': 0.07 } }, before);
   map.addLayer({ id: 'ltn-line', type: 'line', source: 'ltn', minzoom: 11, paint: { 'line-color': '#5c6bc0', 'line-opacity': 0.35, 'line-width': 1 } }, before);
@@ -125,6 +126,12 @@ map.on('load', async () => {
     id: 'route-done', type: 'line', source: 'route-done-src', layout: { 'line-cap': 'round' },
     paint: { 'line-color': '#d5dae3', 'line-width': lineWidth(5, 11) },
   });
+  // Preview: a dark edge around the stretch of route the current step covers.
+  map.addLayer({
+    id: 'route-step', type: 'line', source: 'route-step-src',
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#14213d', 'line-width': lineWidth(13, 24) },
+  }, 'route-line');
 
   applyLayerPrefs();
   map.on('click', onMapClick);
@@ -405,7 +412,7 @@ document.querySelectorAll('#keyPanel input[data-layer]').forEach((el) => el.addE
 // ---------- Map click: info + set start/end ----------
 const popup = new maplibregl.Popup({ closeButton: false, maxWidth: '280px', offset: 8 });
 function onMapClick(e) {
-  if (document.body.classList.contains('navigating')) return;
+  if (document.body.classList.contains('navigating') || preview.active) return;
   const { x, y } = e.point;
   const feats = map.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], { layers: [...NET_LAYERS, 'net-planned', 'net-construction'].filter((id) => map.getLayer(id)) });
   const f = feats[feats.length - 1];
@@ -536,7 +543,11 @@ function fitRoute(route) {
   const pad = wide
     ? { top: 60, bottom: 60, left: 420, right: 80 }
     : { top: $('#planner').offsetHeight + 30, bottom: Math.min(window.innerHeight * 0.52, $('#sheet').offsetHeight) + 30, left: 30, right: 60 };
-  map.fitBounds(b, { padding: pad, maxZoom: 16, duration: 700 });
+  // Navigation and preview camera moves leave padding on the map, which
+  // fitBounds would add to this padding and then refuse to fit on a phone.
+  map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+  // Also levels and north-aligns the map, in one move, after navigation or a preview.
+  map.fitBounds(b, { padding: pad, maxZoom: 16, duration: 700, bearing: 0, pitch: 0 });
 }
 
 function showSheet(html) {
@@ -574,7 +585,7 @@ function renderSummary(route) {
       </div>
       <div class="actions">
         <button class="btn btn-primary" id="goBtn" type="button">${ARROW(0, 18)} Start</button>
-        <button class="btn btn-ghost" id="previewBtn" type="button">Preview ride</button>
+        <button class="btn btn-ghost" id="previewBtn" type="button">Preview</button>
       </div>
     </div>`;
   $('#steps').innerHTML = route.steps.map((s, i) => `
@@ -583,8 +594,8 @@ function renderSummary(route) {
       <span><div class="st-text">${esc(s.text)}</div>${s.sub ? `<div class="st-sub">${esc(s.sub)}</div>` : ''}</span>
       <span class="st-dist">${s.length ? fmtDist(s.length) : ''}</span>
     </li>`).join('');
-  $('#goBtn').addEventListener('click', () => startNav(false));
-  $('#previewBtn').addEventListener('click', () => startNav(true));
+  $('#goBtn').addEventListener('click', () => startNav());
+  $('#previewBtn').addEventListener('click', () => startPreview(0));
   document.body.classList.add('has-route');
   $('#sheet').classList.add('collapsed');
   loadElevation(route);
@@ -666,9 +677,80 @@ function drawElevation(ds, raw, pts, total) {
 
 $('#steps').addEventListener('click', (e) => {
   const li = e.target.closest('li[data-i]');
-  if (!li || !state.route) return;
-  const s = state.route.steps[+li.dataset.i];
-  map.flyTo({ center: pointAt(state.route, s.at), zoom: 17 });
+  if (li && state.route) startPreview(+li.dataset.i);
+});
+
+// ---------- Step-by-step preview ----------
+// Walks through the directions one step at a time: the banner shows the
+// instruction, the map flies to that turn facing the way you'll ride, and the
+// stretch up to the next step is outlined.
+const preview = { active: false, i: 0 };
+const pvDotEl = Object.assign(document.createElement('div'), { className: 'elev-dot' });
+const pvDot = new maplibregl.Marker({ element: pvDotEl });
+
+function startPreview(i) {
+  if (!state.route) return;
+  preview.active = true;
+  document.body.classList.add('previewing');
+  $('#navTop').hidden = false;
+  $('#previewBar').hidden = false;
+  popup.remove();
+  elevDot.remove();
+  showPreviewStep(i);
+}
+
+function showPreviewStep(i) {
+  const route = state.route, steps = route.steps;
+  preview.i = Math.max(0, Math.min(steps.length - 1, i));
+  const s = steps[preview.i];
+  const last = preview.i === steps.length - 1;
+
+  $('#navIcon').innerHTML = s.cat === 'arrive' ? FLAG(44) : ARROW(s.angle, 44);
+  $('#navInstr').textContent = s.text;
+  $('#navSub').textContent = s.sub;
+  $('#pvCount').textContent = `Step ${preview.i + 1} of ${steps.length}`;
+  $('#pvThen').textContent = last
+    ? `${fmtDist(route.length)} in total`
+    : `${s.at < 5 ? 'Start' : `${fmtDist(s.at)} in`} · then ${fmtDist(s.length)}`;
+  $('#pvPrev').disabled = preview.i === 0;
+  $('#pvNext').textContent = last ? 'Done' : 'Next';
+
+  const end = last ? s.at : s.at + s.length;
+  map.getSource('route-step-src')?.setData(last ? empty()
+    : { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: sliceRoute(route, s.at, end) } });
+  const p = pointAt(route, s.at);
+  pvDot.setLngLat(p).addTo(map);
+  // Face the way you'll be riding after the turn (or arriving, at the end).
+  const hdg = last ? bearing(pointAt(route, s.at - 30), p) : bearing(p, pointAt(route, s.at + 30));
+  map.flyTo({
+    center: p, bearing: hdg, pitch: 45, zoom: 17, duration: 900,
+    padding: { top: 150, bottom: 170, left: 0, right: 0 },
+  });
+}
+
+function exitPreview({ refit = true } = {}) {
+  if (!preview.active) return;
+  preview.active = false;
+  document.body.classList.remove('previewing');
+  $('#navTop').hidden = true;
+  $('#previewBar').hidden = true;
+  map.getSource('route-step-src')?.setData(empty());
+  pvDot.remove();
+  if (refit && state.route) fitRoute(state.route);
+}
+
+$('#pvPrev').addEventListener('click', () => showPreviewStep(preview.i - 1));
+$('#pvNext').addEventListener('click', () => {
+  if (preview.i >= state.route.steps.length - 1) exitPreview();
+  else showPreviewStep(preview.i + 1);
+});
+$('#pvClose').addEventListener('click', () => exitPreview());
+$('#pvStart').addEventListener('click', () => startNav());
+document.addEventListener('keydown', (e) => {
+  if (!preview.active) return;
+  if (e.key === 'ArrowRight') showPreviewStep(preview.i + 1);
+  else if (e.key === 'ArrowLeft') showPreviewStep(preview.i - 1);
+  else if (e.key === 'Escape') exitPreview();
 });
 $('#sheetHandle').addEventListener('click', () => $('#sheet').classList.toggle('collapsed'));
 // Phones: keep the map buttons sitting just above the bottom sheet.
@@ -679,13 +761,14 @@ new ResizeObserver(() => {
 
 // ---------- Navigation ----------
 const nav = {
-  active: false, sim: null, along: 0, off: 0, follow: true, voice: store.get('voice', true),
+  active: false, along: 0, off: 0, follow: true, voice: store.get('voice', true),
   spoken: new Set(), wake: null, rerouting: false, lastReroute: 0,
 };
 
-function startNav(simulate) {
+function startNav() {
   if (!state.route) return;
-  if (!simulate && !state.from.current) {
+  if (preview.active) exitPreview({ refit: false });
+  if (!state.from.current) {
     toast('Navigation follows your live location — set the start to “Your location” for turn-by-turn.');
   }
   Object.assign(nav, { active: true, along: 0, off: 0, follow: true, spoken: new Set() });
@@ -696,31 +779,21 @@ function startNav(simulate) {
   elevDot.remove();
   renderVoice();
   navigator.wakeLock?.request('screen').then((w) => { nav.wake = w; }).catch(() => {});
-  if (simulate) {
-    let d = 0;
-    nav.sim = setInterval(() => {
-      d = Math.min(state.route.length, d + 18);
-      const p = pointAt(state.route, d);
-      onPosition(p, bearing(pointAt(state.route, d - 10), pointAt(state.route, d + 10)), 5);
-    }, 600);
-  } else {
-    startWatching();
-    if (state.here) onPosition(state.here, state.heading, 10);
-  }
+  startWatching();
+  if (state.here) onPosition(state.here, state.heading, 10);
   updateNav();
 }
 
 function endNav() {
   nav.active = false;
-  clearInterval(nav.sim); nav.sim = null;
   nav.wake?.release?.(); nav.wake = null;
   speechSynthesis?.cancel?.();
   document.body.classList.remove('navigating');
   $('#navTop').hidden = true;
   $('#navBottom').hidden = true;
   $('#recenterBtn').hidden = true;
-  map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
   if (state.route) { drawRoute(state.route); fitRoute(state.route); }
+  else map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
 }
 $('#endBtn').addEventListener('click', endNav);
 
@@ -747,7 +820,7 @@ function onPosition(lonlat, heading, accuracy) {
   const trusted = (accuracy ?? 0) < 60;
   if (snap.dist > 40 && trusted) {
     nav.off++;
-    if (nav.off >= 3 && !nav.sim) reroute(lonlat);
+    if (nav.off >= 3) reroute(lonlat);
   } else {
     nav.off = 0;
     nav.along = snap.along;
@@ -799,7 +872,7 @@ function followCamera() {
   const hdg = state.heading ?? bearing(state.here, ahead);
   map.easeTo({
     center: state.here, bearing: hdg, pitch: 50, zoom: 17,
-    duration: nav.sim ? 600 : 900, easing: (t) => t,
+    duration: 900, easing: (t) => t,
     padding: { top: 140, bottom: 160, left: 0, right: 0 },
   });
 }
@@ -837,7 +910,6 @@ function updateNav() {
   if (next.cat === 'arrive' && remaining < 25) {
     if (!nav.spoken.has('arrive')) { nav.spoken.add('arrive'); speak('You have arrived'); }
     $('#navDist').textContent = 'Arrived';
-    if (nav.sim) { clearInterval(nav.sim); nav.sim = null; }
     return;
   }
   if (toNext < 150 && toNext > 40 && !nav.spoken.has(idx + 'far')) {

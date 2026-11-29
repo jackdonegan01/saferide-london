@@ -286,6 +286,14 @@ export function pointAt(route, d) {
   return [coords[lo][0] + (coords[hi][0] - coords[lo][0]) * t, coords[lo][1] + (coords[hi][1] - coords[lo][1]) * t];
 }
 
+/** The part of the route between two distances along it, as a coordinate list. */
+export function sliceRoute(route, a, b) {
+  const out = [pointAt(route, a)];
+  route.along.forEach((d, i) => { if (d > a && d < b) out.push(route.coords[i]); });
+  out.push(pointAt(route, b));
+  return out;
+}
+
 /** The run (stretch of one infrastructure type) at a distance along the route. */
 export function runAt(route, d) {
   return route.runs.find((r) => d < r.end) || route.runs[route.runs.length - 1];

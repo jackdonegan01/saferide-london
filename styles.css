@@ -201,8 +201,18 @@ input { font: inherit; color: inherit; }
 .credit a { color: var(--brand); }
 
 /* ---------- Navigation ---------- */
-body.navigating #ui, body.navigating #keyBtn, body.navigating #keyPanel { display: none !important; }
+body.navigating #ui, body.navigating #keyBtn, body.navigating #keyPanel,
+body.previewing #ui, body.previewing .fabs, body.previewing #keyPanel { display: none !important; }
 body.navigating .fabs { bottom: 150px; }
+body.previewing .nav-dist { display: none; }
+body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
+
+.pv-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); margin: -4px -6px 8px 0; }
+.pv-meta b { color: var(--ink); }
+.pv-row { display: flex; gap: 8px; }
+.pv-row .btn-primary { flex: 1; }
+.pv-prev { padding: 11px 14px; }
+.pv-prev:disabled { opacity: .4; cursor: default; }
 .nav-top {
   position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
   width: min(440px, calc(100% - 24px)); z-index: 4;
