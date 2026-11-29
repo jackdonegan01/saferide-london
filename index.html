@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0B57A4" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1a2030" media="(prefers-color-scheme: dark)">
+  <script>
+    // Theme before first paint, so there's no flash: the choice in Settings, else the device setting.
+    var themePref; try { themePref = JSON.parse(localStorage.getItem('saferide.theme')); } catch (e) {}
+    document.documentElement.dataset.theme = themePref === 'light' || themePref === 'dark' ? themePref
+      : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  </script>
   <meta name="description" content="Cycle navigation for London that sticks to protected and low-traffic routes.">
   <title>SafeRide London</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">

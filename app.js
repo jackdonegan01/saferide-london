@@ -42,8 +42,9 @@ let router = null;
 const routerReady = fetch('data/network.json').then((r) => r.json()).then((d) => { router = new SafeRouter(d); });
 
 // ---------- Theme ----------
-// Follows the device's light/dark setting, live. Each theme has its own base
-// map and the colours our overlays need to stand out on it.
+// Light or dark: the choice in Settings > Appearance, or with "System", the
+// device's setting (followed live). Each theme has its own base map and the
+// colours our overlays need to stand out on it.
 const THEMES = {
   light: {
     style: 'https://tiles.openfreemap.org/styles/liberty',
@@ -57,7 +58,10 @@ const THEMES = {
   },
 };
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
-let theme = darkQuery.matches ? 'dark' : 'light';
+let themePref = store.get('theme', 'system'); // 'system' | 'light' | 'dark'
+const resolveTheme = () => (themePref === 'light' || themePref === 'dark' ? themePref : darkQuery.matches ? 'dark' : 'light');
+let theme = resolveTheme();
+document.documentElement.dataset.theme = theme; // styles.css keys the dark colours off this
 const T = () => THEMES[theme];
 // Accessibility setting: route colours that avoid red-against-green.
 let colorBlind = store.get('colorBlind', false);
@@ -187,12 +191,18 @@ function refreshColours() {
   if (nav.active) updateNav();
 }
 
-darkQuery.addEventListener('change', (e) => {
-  theme = e.matches ? 'dark' : 'light';
+// After the Appearance choice or the device setting changes.
+function applyTheme() {
+  const next = resolveTheme();
+  document.documentElement.dataset.theme = next;
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = next === 'dark' ? '#1a2030' : '#0B57A4';
+  if (next === theme) return;
+  theme = next;
   refreshColours();
   // A full reload of the base map; addOverlays then rebuilds our layers.
   map.setStyle(T().style, { diff: false });
-});
+}
+darkQuery.addEventListener('change', applyTheme);
 
 function setColorBlind(on) {
   colorBlind = on;
@@ -581,6 +591,28 @@ $('#keyBtn').addEventListener('click', () => togglePanel('#keyPanel'));
 $('#settingsBtn').addEventListener('click', () => togglePanel('#settingsPanel'));
 $('#colorBlindToggle').checked = colorBlind;
 $('#colorBlindToggle').addEventListener('change', (e) => setColorBlind(e.target.checked));
+
+// Settings > Appearance: System / Light / Dark. Built here (like the other
+// additions) so a briefly cached older page still gets it.
+$('#settingsPanel h2').insertAdjacentHTML('afterend', `
+  <h3>Appearance</h3>
+  <div class="modes theme-modes" role="radiogroup" aria-label="Appearance">
+    <button type="button" role="radio" data-theme-pref="system">System</button>
+    <button type="button" role="radio" data-theme-pref="light">Light</button>
+    <button type="button" role="radio" data-theme-pref="dark">Dark</button>
+  </div>`);
+function renderThemePref() {
+  for (const b of document.querySelectorAll('[data-theme-pref]')) b.setAttribute('aria-checked', String(b.dataset.themePref === themePref));
+}
+for (const b of document.querySelectorAll('[data-theme-pref]')) {
+  b.addEventListener('click', () => {
+    themePref = b.dataset.themePref;
+    store.set('theme', themePref);
+    renderThemePref();
+    applyTheme();
+  });
+}
+renderThemePref();
 document.querySelectorAll('#keyPanel input[data-layer]').forEach((el) => el.addEventListener('change', () => {
   layerPrefs[el.dataset.layer] = el.checked; store.set('layers', layerPrefs); applyLayerPrefs();
 }));

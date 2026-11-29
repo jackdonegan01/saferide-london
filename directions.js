@@ -12,7 +12,7 @@ export const CAT_INFO = {
   popup:     { label: 'Temporary protected lane', short: 'Pop-up lane', light: '#00D24E', dark: '#00D24E', cbLight: '#0072B2', cbDark: '#4DA3FF', speed: 4.4, safe: true },
   park:      { label: 'Park route · closed at night', short: 'Park', light: '#0097A7', dark: '#4DD0E1', cbLight: '#009E73', cbDark: '#3FD9B0', speed: 3.8, safe: true },
   shared:    { label: 'Shared path · watch for pedestrians', short: 'Shared path', light: '#E8700E', dark: '#E8700E', cbLight: '#E69F00', cbDark: '#FFB224', speed: 3.3, safe: true },
-  lane:      { label: 'Painted cycle lane', short: 'Painted lane', light: '#1B5E20', dark: '#B9F27C', cbLight: '#56B4E9', cbDark: '#BFE3FF', speed: 4.4, safe: false },
+  lane:      { label: 'Painted cycle lane', short: 'Painted lane', light: '#1B5E20', dark: '#2E7D32', cbLight: '#56B4E9', cbDark: '#BFE3FF', speed: 4.4, safe: false },
   road:      { label: 'On-road, no cycle route', short: 'Road', light: '#E0525A', dark: '#FF6B6B', cbLight: '#A0287D', cbDark: '#FF4FA3', speed: 4.2, safe: false },
 };
 for (const info of Object.values(CAT_INFO)) info.color = info.light;

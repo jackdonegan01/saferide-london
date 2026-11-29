@@ -26,31 +26,31 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ink: #e8ecf4;
-    --muted: #a7b0c2;
-    --faint: #7d879b;
-    --bg: #1a2030;
-    --surface: #252d3f;
-    --line: #323b50;
-    --brand: #2563eb;
-    --brand-hover: #1d4ed8;
-    --accent: #8ab4f8;
-    --accent-soft: rgba(138, 180, 248, .16);
-    --start: #8ab4f8;
-    --end: #ff6b72;
-    --loc: #8ab4f8;
-    --loc-halo: rgba(138, 180, 248, .22);
-    --danger: #e5484d;
-    --scrim: rgba(0, 0, 0, .45);
-    --inverse-bg: #e8ecf4;
-    --inverse-ink: #14213d;
-    --marker: #ffffff;
-    --marker-ring: #1b2130;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .45);
-    color-scheme: dark;
-  }
+/* Dark theme: the app sets <html data-theme="dark"> from the device setting, or
+   from the choice in Settings > Appearance. */
+:root[data-theme="dark"] {
+  --ink: #e8ecf4;
+  --muted: #a7b0c2;
+  --faint: #7d879b;
+  --bg: #1a2030;
+  --surface: #252d3f;
+  --line: #323b50;
+  --brand: #2563eb;
+  --brand-hover: #1d4ed8;
+  --accent: #8ab4f8;
+  --accent-soft: rgba(138, 180, 248, .16);
+  --start: #8ab4f8;
+  --end: #ff6b72;
+  --loc: #8ab4f8;
+  --loc-halo: rgba(138, 180, 248, .22);
+  --danger: #e5484d;
+  --scrim: rgba(0, 0, 0, .45);
+  --inverse-bg: #e8ecf4;
+  --inverse-ink: #14213d;
+  --marker: #ffffff;
+  --marker-ring: #1b2130;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .45);
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -341,12 +341,10 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
 .pop-actions button { border: 0; border-radius: 8px; padding: 7px 10px; background: var(--surface); font-size: 13px; font-weight: 600; }
 .pop-actions button:hover { background: var(--line); }
 .maplibregl-ctrl-attrib { font-size: 11px; }
-@media (prefers-color-scheme: dark) {
-  .maplibregl-ctrl.maplibregl-ctrl-attrib,
-  .maplibregl-ctrl-attrib.maplibregl-compact { background-color: rgba(26, 32, 48, .85); color: var(--muted); }
-  .maplibregl-ctrl-attrib a { color: var(--muted); }
-  .maplibregl-ctrl-attrib-button { filter: invert(1); }
-}
+:root[data-theme="dark"] .maplibregl-ctrl.maplibregl-ctrl-attrib,
+:root[data-theme="dark"] .maplibregl-ctrl-attrib.maplibregl-compact { background-color: rgba(26, 32, 48, .85); color: var(--muted); }
+:root[data-theme="dark"] .maplibregl-ctrl-attrib a { color: var(--muted); }
+:root[data-theme="dark"] .maplibregl-ctrl-attrib-button { filter: invert(1); }
 
 /* ---------- Phones ---------- */
 @media (max-width: 760px) {
