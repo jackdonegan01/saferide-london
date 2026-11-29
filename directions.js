@@ -9,7 +9,7 @@ export const CAT_INFO = {
   popup:     { label: 'Temporary protected lane', short: 'Pop-up lane', light: '#00D24E', dark: '#00D24E', speed: 4.4, safe: true },
   park:      { label: 'Park route · closed at night', short: 'Park', light: '#0097A7', dark: '#4DD0E1', speed: 3.8, safe: true },
   shared:    { label: 'Shared path · watch for pedestrians', short: 'Shared path', light: '#E8700E', dark: '#E8700E', speed: 3.3, safe: true },
-  lane:      { label: 'Painted cycle lane', short: 'Painted lane', light: '#2457F5', dark: '#6E86FF', speed: 4.4, safe: false },
+  lane:      { label: 'Painted cycle lane', short: 'Painted lane', light: '#1B5E20', dark: '#B9F27C', speed: 4.4, safe: false },
   road:      { label: 'On-road, no cycle route', short: 'Road', light: '#E0525A', dark: '#FF6B6B', speed: 4.2, safe: false },
 };
 for (const info of Object.values(CAT_INFO)) info.color = info.light;
