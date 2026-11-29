@@ -499,6 +499,19 @@ for (const which of ['from', 'to']) {
       if (searching()) closeSearch(); else el.blur();
     }
   });
+  // A clear button, shown while searching with text in the field (styles.css).
+  // Added here so a briefly cached older page still gets it.
+  el.insertAdjacentHTML('afterend', `<button class="f-clear" type="button" tabindex="-1" aria-label="Clear">
+    <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M8.6 8.6l6.8 6.8m0-6.8-6.8 6.8" stroke-width="2.2" stroke-linecap="round"/></svg>
+  </button>`);
+  const clear = el.nextElementSibling;
+  clear.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus, and the keyboard up
+  clear.addEventListener('click', () => {
+    el.value = '';
+    el.classList.remove('is-current');
+    el.focus();
+    el.dispatchEvent(new Event('input'));
+  });
 }
 $('#suggest').addEventListener('mousedown', (e) => {
   const li = e.target.closest('li[data-i]');

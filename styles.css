@@ -110,6 +110,16 @@ input { font: inherit; color: inherit; }
 .dot-start { width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--muted); background: var(--bg); }
 .field.is-current .dot-start { width: 12px; height: 12px; border: 0; background: var(--loc); box-shadow: 0 0 0 5px var(--loc-halo); }
 .f-icon-end { color: var(--end); }
+/* Clear: only while the field is being searched in and has text. */
+.f-clear {
+  display: none; place-items: center; flex: none;
+  width: 36px; height: 36px; margin-right: -6px; padding: 0;
+  border: 0; background: transparent; color: var(--faint); cursor: pointer;
+}
+.f-clear path { stroke: var(--bg); }
+.f-clear:hover { color: var(--muted); }
+.field:focus-within input:not(:placeholder-shown) ~ .f-clear,
+body.searching .field input:not(:placeholder-shown) ~ .f-clear { display: grid; }
 .icon-btn {
   display: inline-grid; place-items: center;
   width: 36px; height: 36px; border-radius: 50%;
