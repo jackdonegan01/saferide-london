@@ -586,6 +586,7 @@ function togglePanel(which) {
     $(panel).hidden = !open;
     $(panel).style.transform = '';
     $(panel).classList.remove('on-page'); // always opens on its main page
+    for (const page of $(panel).querySelectorAll('.panel-page')) page.hidden = true;
     $(btn).setAttribute('aria-expanded', String(open));
     $(btn).classList.toggle('is-active', open);
     anyOpen ||= open;
@@ -674,14 +675,31 @@ function issueUrl(title, body) {
 const MENU_ICON = (d) => `<svg class="menu-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 $('#settingsPanel').insertAdjacentHTML('beforeend', `
   <div class="menu">
-    <button class="menu-row" id="privacyRow" type="button"><span>Privacy</span>${MENU_ICON('M9 5l7 7-7 7')}</button>
+    <button class="menu-row" type="button" data-page="permPage"><span>Location & compass<small id="permSummary"></small></span>${MENU_ICON('M9 5l7 7-7 7')}</button>
+    <button class="menu-row" type="button" data-page="privacyPage"><span>Privacy</span>${MENU_ICON('M9 5l7 7-7 7')}</button>
     <a class="menu-row" id="reportGeneral" target="_blank" rel="noopener"
       href="${esc(issueUrl('', '**What happened?**\n\n\n**Where?** (a street, junction or route name)\n'))}">
       <span>Report a problem<small>On GitHub: needs a free account, and reports are public</small></span>${MENU_ICON('M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5')}
     </a>
   </div>
-  <div class="panel-page" id="privacyPage">
-    <button class="page-back" id="privacyBack" type="button">${MENU_ICON('M15 5l-7 7 7 7')}Settings</button>
+  <div class="panel-page" id="permPage" hidden>
+    <button class="page-back" type="button">${MENU_ICON('M15 5l-7 7 7 7')}Settings</button>
+    <h2>Location & compass</h2>
+    <div class="perm">
+      <div class="perm-head"><b>Location</b><span class="perm-state" id="locState"></span></div>
+      <p>Starts routes from where you are, and follows you while you ride.</p>
+      <button class="btn btn-ghost panel-btn" id="locAllow" type="button">Allow location</button>
+      <div class="perm-steps" id="locSteps" hidden></div>
+    </div>
+    <div class="perm" id="compassPerm" hidden>
+      <div class="perm-head"><b>Compass</b><span class="perm-state" id="compassState"></span></div>
+      <p>Turns the map to the way you're facing while you're stopped. Once you're moving, the arrow follows your direction of travel without it.</p>
+      <button class="btn btn-ghost panel-btn" id="compassAllow" type="button">Allow compass</button>
+      <div class="perm-steps" id="compassSteps" hidden></div>
+    </div>
+  </div>
+  <div class="panel-page" id="privacyPage" hidden>
+    <button class="page-back" type="button">${MENU_ICON('M15 5l-7 7 7 7')}Settings</button>
     <h2>Privacy</h2>
     <div class="privacy">
       <p>No account, ads or tracking. Your settings and recent searches stay on this device, and directions are spoken by your phone.</p>
@@ -696,14 +714,21 @@ $('#settingsPanel').insertAdjacentHTML('beforeend', `
       <button class="btn btn-ghost panel-btn" id="clearRecent" type="button">Clear recent searches</button>
     </div>
   </div>`);
-function showSettingsPage(on) {
+// Show one of Settings' pages by id, or null for the main list.
+function showSettingsPage(id) {
   const panel = $('#settingsPanel');
-  panel.classList.toggle('on-page', on);
+  const from = panel.querySelector('.panel-page:not([hidden])')?.id;
+  panel.classList.toggle('on-page', !!id);
+  for (const page of panel.querySelectorAll('.panel-page')) page.hidden = page.id !== id;
   panel.scrollTop = 0;
-  (on ? $('#privacyBack') : $('#privacyRow')).focus();
+  (id ? $(`#${id} .page-back`) : panel.querySelector(`[data-page="${from}"]`))?.focus();
 }
-$('#privacyRow').addEventListener('click', () => showSettingsPage(true));
-$('#privacyBack').addEventListener('click', () => showSettingsPage(false));
+function openSettingsPage(id) {
+  if ($('#settingsPanel').hidden) togglePanel('#settingsPanel');
+  showSettingsPage(id);
+}
+for (const row of document.querySelectorAll('#settingsPanel [data-page]')) row.addEventListener('click', () => showSettingsPage(row.dataset.page));
+for (const back of document.querySelectorAll('#settingsPanel .page-back')) back.addEventListener('click', () => showSettingsPage(null));
 $('#clearRecent').addEventListener('click', (e) => {
   store.set('recent', []);
   e.currentTarget.textContent = 'Recent searches cleared';
@@ -746,12 +771,13 @@ let locateWaiters = [];
 function startWatching() {
   if (watchId !== null || !navigator.geolocation) return;
   watchId = navigator.geolocation.watchPosition((pos) => {
+    setLocPerm('granted');
     const { longitude, latitude, heading, speed, accuracy } = pos.coords;
     onPosition([longitude, latitude], heading, accuracy, speed);
     locateWaiters.forEach((w) => w.resolve(state.here)); locateWaiters = [];
   }, (err) => {
     locateWaiters.forEach((w) => w.reject(err)); locateWaiters = [];
-    if (err.code === err.PERMISSION_DENIED) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+    if (err.code === err.PERMISSION_DENIED) { navigator.geolocation.clearWatch(watchId); watchId = null; setLocPerm('denied'); }
   }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
 }
 
@@ -790,7 +816,7 @@ function currentHeading() {
 
 // iPhones need permission, asked from a tap (Start or the locate button);
 // elsewhere the compass can start straight away.
-function startCompass() {
+function startCompass({ quiet = false } = {}) {
   const DOE = window.DeviceOrientationEvent;
   if (compass.listening || !DOE) return;
   const listen = () => {
@@ -800,7 +826,16 @@ function startCompass() {
     window.addEventListener(type, onOrientation);
   };
   if (typeof DOE.requestPermission === 'function') {
-    DOE.requestPermission().then((r) => { if (r === 'granted') listen(); }).catch(() => {});
+    DOE.requestPermission().then((r) => {
+      perm.compass = r;
+      store.set('compass', r);
+      renderPerms();
+      if (r === 'granted') listen();
+      else if (!quiet && !compass.warned) {
+        compass.warned = true;
+        toast('Compass is off, so the map only turns with you once you’re moving', { label: 'Fix', run: () => openSettingsPage('permPage') });
+      }
+    }).catch(() => {});
   } else {
     listen();
   }
@@ -836,14 +871,103 @@ $('#locateBtn').addEventListener('click', async () => {
   try {
     const here = await locate();
     map.flyTo({ center: here, zoom: Math.max(map.getZoom(), 15) });
-  } catch {
-    toast('Couldn’t get your location. Check location permission for this site.');
+  } catch (err) {
+    if (err?.code === 1) toast('Location is blocked for this site', { label: 'Fix', run: () => openSettingsPage('permPage') });
+    else toast('Couldn’t get your location. Try again in a moment.');
   }
 });
 
-if (navigator.permissions?.query) {
-  navigator.permissions.query({ name: 'geolocation' }).then((p) => { if (p.state === 'granted') startWatching(); }).catch(() => {});
+// ---------- Permissions: Settings > Location & compass ----------
+// Once someone says no, a site can't show the prompt again itself: location
+// can be asked again only while the browser still says "prompt", and iPhones
+// remember a compass "Don't Allow". So this page shows where things stand,
+// asks again when it can, and otherwise explains how to switch it back on.
+const perm = { location: navigator.geolocation ? 'unknown' : 'none', compass: store.get('compass', 'unknown') };
+const compassNeedsAsk = () => typeof window.DeviceOrientationEvent?.requestPermission === 'function';
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IS_ANDROID = /Android/.test(navigator.userAgent);
+const STANDALONE = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const PERM_LABEL = { granted: 'On', denied: 'Blocked', none: 'Not available', unknown: 'Not allowed yet', prompt: 'Not allowed yet' };
+
+function setLocPerm(st) {
+  if (perm.location === st) return;
+  const was = perm.location;
+  perm.location = st;
+  renderPerms();
+  // Unblocked while a route from "Your location" was waiting: plan it now.
+  if (st === 'granted' && was === 'denied' && state.to && state.from?.current && !state.route && !nav.active) requestRoute();
 }
+
+function locationSteps() {
+  const again = '<li>Come back and tap <b>Try again</b>, or reload the page.</li>';
+  if (IS_IOS) return `<p>Your iPhone is blocking location for this site. To allow it:</p><ol>
+    ${STANDALONE ? '' : '<li>In Safari, tap the page menu beside the web address (<b>aA</b> or <b>⋯</b>), then <b>Website Settings</b>, and set <b>Location</b> to <b>Allow</b>.</li>'}
+    <li>In the Settings app, open <b>Privacy & Security → Location Services</b>. Check it's on, and set <b>Safari Websites</b> to <b>While Using the App</b>.</li>${again}</ol>`;
+  if (IS_ANDROID) return `<p>Your phone is blocking location for this site. To allow it:</p><ol>
+    <li>${STANDALONE
+      ? 'Press and hold the SafeRide icon, tap <b>App info</b>, then <b>Permissions → Location → Allow</b>.'
+      : 'Tap the icon to the left of the web address, then <b>Permissions</b> (or <b>Site settings</b>) <b>→ Location → Allow</b>.'}</li>
+    <li>Check location is switched on in your phone's quick settings.</li>${again}</ol>`;
+  return `<p>Your browser is blocking location for this site. To allow it:</p><ol>
+    <li>Click the icon to the left of the web address and set <b>Location</b> to <b>Allow</b>.</li>${again}</ol>`;
+}
+
+function compassSteps() {
+  return `<p>Your iPhone remembers a “Don't Allow” for the compass. To be asked again:</p><ol>
+    <li>Close ${STANDALONE ? 'SafeRide' : 'Safari'} completely: swipe up from the bottom of the screen and hold, then swipe it away.</li>
+    <li>Open SafeRide again and tap <b>Allow compass</b>.</li>
+    <li>Still not asked? In the Settings app, open <b>Apps → Safari → Advanced → Website Data</b>, delete <b>${esc(location.hostname)}</b>, then try again. This also clears your recent searches.</li></ol>`;
+}
+
+function renderPerms() {
+  const show = (el, st) => {
+    el.textContent = PERM_LABEL[st];
+    el.classList.toggle('is-on', st === 'granted');
+    el.classList.toggle('is-off', st === 'denied');
+  };
+  const loc = perm.location;
+  show($('#locState'), loc);
+  $('#locAllow').hidden = loc === 'granted' || loc === 'none';
+  $('#locAllow').textContent = loc === 'denied' ? 'Try again' : 'Allow location';
+  $('#locSteps').hidden = loc !== 'denied';
+  if (loc === 'denied') $('#locSteps').innerHTML = locationSteps();
+
+  const askCompass = compassNeedsAsk() && !compass.listening;
+  const cmp = compass.listening ? 'granted' : perm.compass;
+  $('#compassPerm').hidden = !compassNeedsAsk();
+  show($('#compassState'), cmp);
+  $('#compassAllow').hidden = !askCompass || cmp === 'granted';
+  $('#compassAllow').textContent = cmp === 'denied' ? 'Try again' : 'Allow compass';
+  $('#compassSteps').hidden = cmp !== 'denied';
+  if (cmp === 'denied') $('#compassSteps').innerHTML = compassSteps();
+
+  const word = (st) => ({ granted: 'on', denied: 'blocked', none: 'not available' })[st] ?? 'not allowed yet';
+  $('#permSummary').textContent = `Location ${word(loc)}${compassNeedsAsk() ? ` · Compass ${word(cmp)}` : ''}`;
+}
+
+$('#locAllow').addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  btn.textContent = 'Asking…';
+  try {
+    await locate();
+    toast('Location is on');
+  } catch (err) {
+    if (err?.code !== 1) toast('Couldn’t get a location fix. Try again in a moment.');
+  }
+  btn.disabled = false;
+  renderPerms();
+});
+$('#compassAllow').addEventListener('click', () => startCompass({ quiet: true }));
+
+if (navigator.permissions?.query) {
+  navigator.permissions.query({ name: 'geolocation' }).then((p) => {
+    const sync = () => { setLocPerm(p.state); if (p.state === 'granted') startWatching(); };
+    p.addEventListener('change', sync); // e.g. switched back on in the browser's settings
+    sync();
+  }).catch(() => {});
+}
+renderPerms();
 
 // ---------- Routing ----------
 function inLondon([lon, lat]) {
@@ -860,7 +984,8 @@ async function requestRoute({ keepView = false } = {}) {
     if (!from) from = await locate();
   } catch {
     if (seq !== state.routeSeq) return;
-    showSheet('<div class="sum-msg">Your location isn’t available. Type a start point instead, or allow location access.</div>');
+    showSheet(`<div class="sum-msg">Your location isn’t available. Type a start point instead, or allow location access.
+      <button class="link-btn" type="button" data-open-page="permPage">Location settings</button></div>`);
     return;
   }
   if (!to) return;
@@ -944,6 +1069,10 @@ $('#summary').insertAdjacentHTML('afterend', `
     <button class="btn btn-ghost" id="previewBtn" type="button">Preview</button>
   </div>`);
 $('#goBtn').addEventListener('click', () => startNav());
+$('#summary').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-open-page]');
+  if (b) openSettingsPage(b.dataset.openPage);
+});
 // Close (×), top right of the sheet. Also built here for the same reason.
 $('#sheetHandle').insertAdjacentHTML('afterend', `
   <button id="routeClose" class="icon-btn route-close" type="button" aria-label="Close route">
@@ -1539,13 +1668,27 @@ function writeUrl() {
 }
 
 // ---------- Misc ----------
+// A short message above the bottom sheet, with an optional action button
+// ({ label, run }). Tap it to dismiss.
 let toastTimer;
-function toast(msg) {
-  const t = $('#toast');
-  t.textContent = msg;
-  t.hidden = false;
+const toastEl = $('#toast');
+toastEl.hidden = false; // shown and hidden by .is-shown, so it can animate
+toastEl.addEventListener('click', (e) => {
+  if (e.target.closest('.toast-action')) toastEl.action?.();
+  hideToast();
+});
+function toast(msg, action = null) {
+  toastEl.innerHTML = `<span>${esc(msg)}</span>${action ? `<button class="toast-action" type="button">${esc(action.label)}</button>` : ''}`;
+  toastEl.action = action?.run;
+  toastEl.classList.remove('is-shown');
+  void toastEl.offsetWidth; // restart the entrance if one is already showing
+  toastEl.classList.add('is-shown');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 4500);
+  toastTimer = setTimeout(hideToast, action ? 7000 : 4500);
+}
+function hideToast() {
+  clearTimeout(toastTimer);
+  toastEl.classList.remove('is-shown');
 }
 
 readUrl();
