@@ -5,7 +5,7 @@
 
 export const CAT_INFO = {
   protected: { label: 'Protected cycle track', short: 'Protected', color: '#00D24E', speed: 4.4, safe: true },
-  popup:     { label: 'Temporary protected lane', short: 'Pop-up lane', color: '#0A7F3F', speed: 4.4, safe: true },
+  popup:     { label: 'Temporary protected lane', short: 'Pop-up lane', color: '#00D24E', speed: 4.4, safe: true },
   park:      { label: 'Park route · closed at night', short: 'Park', color: '#0097A7', speed: 3.8, safe: true },
   shared:    { label: 'Shared path · watch for pedestrians', short: 'Shared path', color: '#E8700E', speed: 3.3, safe: true },
   lane:      { label: 'Painted cycle lane', short: 'Painted lane', color: '#2457F5', speed: 4.4, safe: false },
