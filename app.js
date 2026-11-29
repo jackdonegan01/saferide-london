@@ -650,6 +650,36 @@ for (const b of document.querySelectorAll('[data-theme-pref]')) {
   });
 }
 renderThemePref();
+
+// Settings > Privacy and Help: what leaves the phone and where it goes, and a
+// way to report a problem (a public GitHub issue).
+const ISSUES = 'https://github.com/jackdonegan01/saferide-london/issues/new';
+function issueUrl(title, body) {
+  return `${ISSUES}?${new URLSearchParams({ title, body: `${body}\n\n**Device:** ${navigator.userAgent}` })}`;
+}
+$('#settingsPanel').insertAdjacentHTML('beforeend', `
+  <h3>Privacy</h3>
+  <div class="privacy">
+    <p>No account, ads or tracking. Your settings and recent searches stay on this device, and directions are spoken by your phone.</p>
+    <p>To find places and plan routes, the app uses free public services. They may keep logs of requests, including your IP address:</p>
+    <ul>
+      <li><b>Search:</b> what you type, and any point you drop on the map, go to Photon (komoot).</li>
+      <li><b>Routes:</b> your start, destination and the points between go to the OSRM routing server (FOSSGIS), or BRouter as a backup.</li>
+      <li><b>Map:</b> the area you're looking at loads from OpenFreeMap, and the elevation chart from AWS terrain tiles (or Open-Meteo).</li>
+      <li><b>The app itself</b> loads from GitHub Pages, and its map software from unpkg.</li>
+    </ul>
+    <p>Your location only leaves the phone as the start of a route, including when a route is replanned because you've gone off it.</p>
+    <button class="btn btn-ghost panel-btn" id="clearRecent" type="button">Clear recent searches</button>
+  </div>
+  <h3>Help</h3>
+  <a class="btn btn-ghost panel-btn" id="reportGeneral" target="_blank" rel="noopener"
+    href="${esc(issueUrl('', '**What happened?**\n\n\n**Where?** (a street, junction or route name)\n'))}">Report a problem</a>
+  <p class="credit">Opens a new issue on GitHub (you'll need a free account). Issues are public.</p>`);
+$('#clearRecent').addEventListener('click', (e) => {
+  store.set('recent', []);
+  e.currentTarget.textContent = 'Recent searches cleared';
+  e.currentTarget.disabled = true;
+});
 document.querySelectorAll('#keyPanel input[data-layer]').forEach((el) => el.addEventListener('change', () => {
   layerPrefs[el.dataset.layer] = el.checked; store.set('layers', layerPrefs); applyLayerPrefs();
 }));
@@ -874,6 +904,7 @@ function showSheet(html) {
   $('#summary').innerHTML = html;
   $('#steps').innerHTML = '';
   $('#sheetActions').hidden = true;
+  $('#reportRoute').hidden = true;
   setSnap(null); // a message: just fit it
 }
 // Start and Preview, pinned to the bottom of the sheet. Built here rather than in
@@ -890,6 +921,11 @@ $('#sheetHandle').insertAdjacentHTML('afterend', `
     <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
   </button>`);
 $('#routeClose').addEventListener('click', closeRoute);
+// "Report a problem with this route", after the step list.
+$('#steps').insertAdjacentHTML('afterend', `<p id="reportRoute" class="report-route" hidden>
+  <a target="_blank" rel="noopener" href="${ISSUES}">Report a problem with this route</a></p>`);
+// Filled in on tap, so it has the latest place names (dropped pins get theirs late).
+$('#reportRoute a').addEventListener('click', (e) => { e.currentTarget.href = routeIssueUrl(); });
 $('#previewBtn').addEventListener('click', () => startPreview(0));
 
 const ARROW = (angle, size = 20) => {
@@ -927,9 +963,23 @@ function renderSummary(route) {
       <span><div class="st-text">${esc(s.text)}</div>${s.sub ? `<div class="st-sub">${esc(s.sub)}</div>` : ''}</span>
       <span class="st-dist">${s.length ? fmtDist(s.length) : ''}</span>
     </li>`).join('');
+  $('#reportRoute').hidden = false;
   document.body.classList.add('has-route');
   setSnap('summary');
   loadElevation(route);
+}
+
+// A prefilled issue for the route on screen: its ends, settings and link.
+function routeIssueUrl() {
+  const name = (w) => (state[w].current ? 'My location' : state[w].label);
+  const avoid = [state.avoidParks && 'parks', state.avoidShared && 'shared paths', state.avoidCanals && 'canals'].filter(Boolean);
+  const body = [
+    "**What's wrong with this route?** (which step, and what you'd expect instead)", '', '',
+    `**Route:** ${name('from')} → ${name('to')} · ${state.mode[0].toUpperCase() + state.mode.slice(1)}${avoid.length ? ` · avoiding ${avoid.join(', ')}` : ''}`,
+    `**Link:** ${location.href}`,
+    '_Issues are public, and the link shows where the route starts and ends. Delete it if you\'d rather not share that._',
+  ].join('\n');
+  return issueUrl(`Route problem: ${name('from')} to ${name('to')}`, body);
 }
 
 // ---------- Elevation profile ----------
