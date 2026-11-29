@@ -15,6 +15,7 @@
   --loc: #1a73e8;          /* "your location", matching the dot on the map */
   --loc-halo: rgba(26, 115, 232, .18);
   --danger: #d43d46;
+  --scrim: rgba(20, 33, 61, .28); /* dims the app behind a panel */
   --inverse-bg: #14213d;   /* tooltips and toasts */
   --inverse-ink: #ffffff;
   --marker: #14213d;       /* small position dots on the map */
@@ -42,6 +43,7 @@
     --loc: #8ab4f8;
     --loc-halo: rgba(138, 180, 248, .22);
     --danger: #e5484d;
+    --scrim: rgba(0, 0, 0, .45);
     --inverse-bg: #e8ecf4;
     --inverse-ink: #14213d;
     --marker: #ffffff;
@@ -213,6 +215,8 @@ input { font: inherit; color: inherit; }
   border: 2.5px solid var(--line); border-top-color: var(--brand); animation: spin .8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+@keyframes sheet-up { from { transform: translateY(100%); } }
+@keyframes fade-in { from { opacity: 0; } }
 
 .steps { list-style: none; margin: 6px 0 0; padding: 0 8px; border-top: 1px solid var(--line); }
 .steps li {
@@ -243,7 +247,9 @@ input { font: inherit; color: inherit; }
   position: fixed; right: 72px; bottom: 32px; z-index: 3;
   width: 290px; padding: 14px 16px; max-height: calc(100% - 64px); overflow-y: auto;
 }
-.key-panel h2 { font-size: 15px; margin: 0 0 8px; }
+.key-panel h2 { font-size: 15px; margin: 0 0 8px; padding-right: 36px; }
+.panel-close { position: absolute; top: 6px; right: 6px; }
+.panel-grab, .scrim { display: none; }
 .key-panel h3 { font-size: 13px; margin: 14px 0 6px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .key-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
 .key-list li { display: flex; align-items: center; gap: 10px; }
@@ -375,7 +381,26 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
   .fabs { right: 10px; bottom: calc(var(--sheet-h, 0px) + 16px); transition: opacity .2s; }
   body.sheet-tall .fabs { opacity: 0; pointer-events: none; }
   body.navigating .fabs { bottom: 150px; }
-  .key-panel { right: 8px; left: 8px; width: auto; bottom: auto; top: 20%; max-height: 60%; }
+  /* Map key and Settings: bottom sheets over a light dimmed overlay. */
+  .scrim {
+    display: block; position: fixed; inset: 0; z-index: 11;
+    background: var(--scrim); animation: fade-in .2s ease-out;
+  }
+  .key-panel {
+    left: 0; right: 0; bottom: 0; top: auto; width: auto; max-height: 85%; z-index: 12;
+    border-radius: 18px 18px 0 0;
+    padding: 0 20px calc(20px + env(safe-area-inset-bottom));
+    animation: sheet-up .25s cubic-bezier(.2, .8, .2, 1);
+    transition: transform .2s ease-out;
+  }
+  .key-panel.dragging { transition: none; }
+  .panel-grab { display: block; height: 22px; margin: 0 -20px; touch-action: none; cursor: grab; }
+  .panel-grab::before { content: ""; display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 8px auto 0; }
+  .key-panel h2 { font-size: 18px; margin: 6px 0 14px; touch-action: none; }
+  .key-list { gap: 10px; font-size: 15px; }
+  .switch { padding: 8px 0; font-size: 15px; }
+  .switch input { width: 20px; height: 20px; }
+  .panel-close { top: 20px; right: 12px; }
 
   /* Full-screen search: one field, a back button and a full-height results list. */
   body.searching #planner {

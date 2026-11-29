@@ -513,14 +513,69 @@ function renderKey() {
 renderKey();
 
 // The map key and settings panels share a spot; opening one closes the other.
+// On phones they rise from the bottom over a dimmed overlay, and close with
+// their × button, a tap on the overlay, a swipe down, or Escape.
 const PANELS = [['#keyBtn', '#keyPanel'], ['#settingsBtn', '#settingsPanel']];
+const scrim = Object.assign(document.createElement('div'), { className: 'scrim', hidden: true });
+document.body.append(scrim);
+
 function togglePanel(which) {
+  let anyOpen = false;
   for (const [btn, panel] of PANELS) {
     const open = panel === which && $(panel).hidden;
     $(panel).hidden = !open;
+    $(panel).style.transform = '';
     $(btn).setAttribute('aria-expanded', String(open));
     $(btn).classList.toggle('is-active', open);
+    anyOpen ||= open;
   }
+  scrim.hidden = !anyOpen;
+}
+const closePanels = () => togglePanel(null);
+scrim.addEventListener('click', closePanels);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !scrim.hidden) closePanels();
+});
+
+// Close button and grab handle, added here so a briefly cached older page still gets them.
+for (const [, id] of PANELS) {
+  const panel = $(id);
+  panel.insertAdjacentHTML('afterbegin', `<div class="panel-grab" aria-hidden="true"></div>
+    <button class="icon-btn panel-close" type="button" aria-label="Close">
+      <svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+    </button>`);
+  panel.querySelector('.panel-close').addEventListener('click', closePanels);
+  swipeDownToClose(panel);
+}
+
+// Phones: drag a panel down by its handle or title to dismiss it.
+function swipeDownToClose(panel) {
+  let drag = null;
+  const move = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.dy = Math.max(0, e.clientY - drag.y0);
+    panel.style.transform = `translateY(${drag.dy}px)`;
+  };
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { dy, t0 } = drag;
+    drag = null;
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', end);
+    window.removeEventListener('pointercancel', end);
+    panel.classList.remove('dragging');
+    const flick = dy / Math.max(1, e.timeStamp - t0) > 0.5;
+    if (dy > 90 || (flick && dy > 30)) closePanels();
+    else panel.style.transform = '';
+  };
+  panel.addEventListener('pointerdown', (e) => {
+    if (!isPhone() || !e.target.closest('.panel-grab, h2')) return;
+    drag = { id: e.pointerId, y0: e.clientY, t0: e.timeStamp, dy: 0 };
+    panel.classList.add('dragging');
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  });
 }
 $('#keyBtn').addEventListener('click', () => togglePanel('#keyPanel'));
 $('#settingsBtn').addEventListener('click', () => togglePanel('#settingsPanel'));
