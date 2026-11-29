@@ -232,7 +232,8 @@ input { font: inherit; color: inherit; }
 
 /* ---------- Navigation ---------- */
 body.navigating #ui, body.navigating #keyBtn, body.navigating #keyPanel,
-body.previewing #ui, body.previewing .fabs, body.previewing #keyPanel { display: none !important; }
+body.navigating #settingsBtn, body.navigating #settingsPanel,
+body.previewing #ui, body.previewing .fabs, body.previewing #keyPanel, body.previewing #settingsPanel { display: none !important; }
 body.navigating .fabs { bottom: 150px; }
 body.previewing .nav-dist { display: none; }
 body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
@@ -352,7 +353,7 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
     display: flex; flex-direction: column;
   }
   body.searching .prefs, body.searching .swap,
-  body.searching #sheet, body.searching .fabs, body.searching #keyPanel { display: none !important; }
+  body.searching #sheet, body.searching .fabs, body.searching #keyPanel, body.searching #settingsPanel { display: none !important; }
   body.searching .fields {
     flex: 1; min-height: 0; padding-right: 0;
     grid-template-columns: 40px 1fr; grid-template-rows: auto 1fr; gap: 6px 4px;

@@ -58,8 +58,12 @@ const THEMES = {
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 let theme = darkQuery.matches ? 'dark' : 'light';
 const T = () => THEMES[theme];
-const applyCatColors = () => { for (const info of Object.values(CAT_INFO)) info.color = info[theme]; };
+// Accessibility setting: route colours that avoid red-against-green.
+let colorBlind = store.get('colorBlind', false);
+const colorKey = () => (colorBlind ? (theme === 'dark' ? 'cbDark' : 'cbLight') : theme);
+const applyCatColors = () => { for (const info of Object.values(CAT_INFO)) info.color = info[colorKey()]; };
 applyCatColors();
+const routeColorExpr = () => ['match', ['get', 'c'], ...Object.entries(CAT_INFO).flatMap(([c, i]) => [c, i.color]), '#888'];
 
 // ---------- Map ----------
 const map = new maplibregl.Map({
@@ -157,7 +161,7 @@ async function addOverlays() {
   map.addLayer({
     id: 'route-line', type: 'line', source: 'route',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': ['match', ['get', 'c'], ...Object.entries(CAT_INFO).flatMap(([c, i]) => [c, i.color]), '#888'], 'line-width': lineWidth(4, 9) },
+    paint: { 'line-color': routeColorExpr(), 'line-width': lineWidth(4, 9) },
   });
   map.addLayer({
     id: 'route-done', type: 'line', source: 'route-done-src', layout: { 'line-cap': 'round' },
@@ -174,15 +178,29 @@ async function addOverlays() {
   dimNetwork(!!state.route);
 }
 
-darkQuery.addEventListener('change', (e) => {
-  theme = e.matches ? 'dark' : 'light';
+// After the route colours change: redraw everything that shows them.
+function refreshColours() {
   applyCatColors();
   renderKey();
   if (state.route && !nav.active) renderSummary(state.route);
   if (nav.active) updateNav();
+}
+
+darkQuery.addEventListener('change', (e) => {
+  theme = e.matches ? 'dark' : 'light';
+  refreshColours();
   // A full reload of the base map; addOverlays then rebuilds our layers.
   map.setStyle(T().style, { diff: false });
 });
+
+function setColorBlind(on) {
+  colorBlind = on;
+  store.set('colorBlind', on);
+  refreshColours();
+  // Same base map, so just repaint our lines.
+  for (const c of NET_CATS) if (map.getLayer('net-' + c)) map.setPaintProperty('net-' + c, 'line-color', CAT_INFO[c].color);
+  if (map.getLayer('route-line')) map.setPaintProperty('route-line', 'line-color', routeColorExpr());
+}
 
 function empty() { return { type: 'FeatureCollection', features: [] }; }
 
@@ -452,12 +470,21 @@ function renderKey() {
     `<li><span class="key-line" style="height:5px;background:${CAT_INFO.road.color}"></span>Your route on roads</li>`;
 }
 renderKey();
-$('#keyBtn').addEventListener('click', () => {
-  const p = $('#keyPanel');
-  p.hidden = !p.hidden;
-  $('#keyBtn').setAttribute('aria-expanded', String(!p.hidden));
-  $('#keyBtn').classList.toggle('is-active', !p.hidden);
-});
+
+// The map key and settings panels share a spot; opening one closes the other.
+const PANELS = [['#keyBtn', '#keyPanel'], ['#settingsBtn', '#settingsPanel']];
+function togglePanel(which) {
+  for (const [btn, panel] of PANELS) {
+    const open = panel === which && $(panel).hidden;
+    $(panel).hidden = !open;
+    $(btn).setAttribute('aria-expanded', String(open));
+    $(btn).classList.toggle('is-active', open);
+  }
+}
+$('#keyBtn').addEventListener('click', () => togglePanel('#keyPanel'));
+$('#settingsBtn').addEventListener('click', () => togglePanel('#settingsPanel'));
+$('#colorBlindToggle').checked = colorBlind;
+$('#colorBlindToggle').addEventListener('change', (e) => setColorBlind(e.target.checked));
 document.querySelectorAll('#keyPanel input[data-layer]').forEach((el) => el.addEventListener('change', () => {
   layerPrefs[el.dataset.layer] = el.checked; store.set('layers', layerPrefs); applyLayerPrefs();
 }));

@@ -106,6 +106,9 @@
     <button id="keyBtn" class="fab" type="button" aria-label="Map key and layers" aria-expanded="false">
       <svg viewBox="0 0 24 24" width="20" height="20"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
     </button>
+    <button id="settingsBtn" class="fab" type="button" aria-label="Settings" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+    </button>
   </div>
 
   <div id="keyPanel" class="card key-panel" hidden>
@@ -116,6 +119,13 @@
     <label class="switch"><input type="checkbox" data-layer="planned"><span>Planned routes</span></label>
     <label class="switch"><input type="checkbox" data-layer="construction"><span>Under construction</span></label>
     <p class="credit">Route data from the <a href="https://www.google.com/maps/d/viewer?mid=1XlpvN9R-Wg7qZHyezO8y-eVlftr4e0WX" target="_blank" rel="noopener">SafeCycleLDN map</a> by Aydin Crouch with contributors and the LCC. Always follow the road and signage on the ground.</p>
+  </div>
+
+  <div id="settingsPanel" class="card key-panel" hidden>
+    <h2>Settings</h2>
+    <h3>Accessibility</h3>
+    <label class="switch"><input type="checkbox" id="colorBlindToggle"><span>Colour-blind friendly colours</span></label>
+    <p class="credit">Uses blues, oranges and pinks for the routes instead of reds against greens, so they stay distinct with red-green and other colour blindness.</p>
   </div>
 
   <div id="toast" class="toast" role="status" hidden></div>
