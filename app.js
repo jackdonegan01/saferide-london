@@ -257,6 +257,7 @@ function renderField(which) {
   if (document.activeElement === el) return;
   el.value = p ? (p.current ? 'Your location' : p.label) : '';
   el.classList.toggle('is-current', !!p?.current);
+  el.closest('.field').classList.toggle('is-current', !!p?.current);
 }
 
 function setPlace(which, place) {
@@ -294,13 +295,52 @@ async function geocode(q) {
   // The same place often comes back several times (building, museum, entrance…).
   const seen = new Set();
   return data.features
-    .map((f) => ({ lonlat: f.geometry.coordinates, ...describe(f.properties) }))
+    .map((f) => ({ lonlat: f.geometry.coordinates, ...describe(f.properties), kind: placeKind(f.properties) }))
     .filter((p) => !seen.has(p.main + '|' + p.sub) && seen.add(p.main + '|' + p.sub));
 }
 
-const PIN_SVG = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="9" r="2.5" fill="currentColor"/></svg>';
-const LOC_SVG = '<svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="4" fill="#1a73e8"/><circle cx="12" cy="12" r="8" fill="none" stroke="#1a73e8" stroke-width="2"/></svg>';
-const CLOCK_SVG = '<svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+// What sort of place a search result is (from its OpenStreetMap tags), for its icon.
+function placeKind(p) {
+  const k = p.osm_key, v = p.osm_value ?? '';
+  if (k === 'railway' || /^(station|subway_entrance|halt|tram_stop)$/.test(v)) return 'train';
+  if (/^(bus_stop|bus_station)$/.test(v)) return 'bus';
+  if (/bicycle/.test(v)) return 'bike';
+  if (v === 'cafe') return 'cafe';
+  if (/^(restaurant|fast_food|food_court|ice_cream)$/.test(v)) return 'food';
+  if (/^(pub|bar|biergarten|nightclub)$/.test(v)) return 'drink';
+  if (/^(museum|gallery|attraction|artwork|viewpoint|zoo|theme_park|theatre|cinema|arts_centre)$/.test(v)) return 'museum';
+  if (/^(park|garden|nature_reserve|common|playground|recreation_ground|wood|forest|grass)$/.test(v)) return 'park';
+  if (k === 'shop' || /^(marketplace|mall|supermarket)$/.test(v)) return 'shop';
+  if (/^(school|college|university|kindergarten|library)$/.test(v)) return 'school';
+  if (/^(hospital|clinic|doctors|pharmacy|dentist)$/.test(v)) return 'health';
+  if (k === 'highway' || p.type === 'street') return 'road';
+  if (k === 'place' || /^(district|city|locality|county|state)$/.test(p.type)) return 'area';
+  if (p.type === 'house' || k === 'building') return 'home';
+  return 'pin';
+}
+
+// Line icons for each kind of place (24-unit grid, drawn in the text colour).
+const KIND_PATHS = {
+  train: '<rect x="6" y="3" width="12" height="14" rx="3"/><path d="M6 10h12M9.5 13.5h.01M14.5 13.5h.01M9 17l-2 4M15 17l2 4"/>',
+  bus: '<rect x="5" y="3" width="14" height="15" rx="2.5"/><path d="M5 11h14M8.5 14.5h.01M15.5 14.5h.01M8 18v2.5M16 18v2.5"/>',
+  bike: '<circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l3.5-7h6L18 16M9.5 9 12 16h.5l3-7M14 6h3"/>',
+  cafe: '<path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9ZM16 11h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5v2.5M12 3.5v2.5"/>',
+  food: '<path d="M7 3v7a2 2 0 0 0 4 0V3M9 12v9M16.5 3C14.5 5 14 9 16.5 12V21"/>',
+  drink: '<path d="M7 3h10l-1.6 16.5a1.5 1.5 0 0 1-1.5 1.5H10.1a1.5 1.5 0 0 1-1.5-1.5L7 3ZM7.5 8h9"/>',
+  museum: '<path d="M3 9.5 12 4l9 5.5M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 21h18"/>',
+  park: '<path d="M12 21.5V16M12 2.5 6.5 10H9l-4 6h14l-4-6h2.5L12 2.5Z"/>',
+  shop: '<path d="M5 8h14l-1.2 13H6.2L5 8ZM9 8V6.5a3 3 0 0 1 6 0V8"/>',
+  school: '<path d="M2 9.5 12 5l10 4.5-10 4.5L2 9.5ZM6 11.5v4.5c3.5 2.5 8.5 2.5 12 0v-4.5"/>',
+  health: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/>',
+  road: '<path d="M8.5 3 5 21M15.5 3 19 21M12 4v2.5M12 10.5v3M12 17.5V20"/>',
+  area: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2ZM9 4v14M15 6v14"/>',
+  home: '<path d="M3.5 11 12 4l8.5 7M5.5 9.5V20h13V9.5M10 20v-5.5h4V20"/>',
+  pin: '<path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12Z"/><circle cx="12" cy="9" r="2.5"/>',
+  recent: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+};
+const kindIcon = (kind) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${KIND_PATHS[kind] ?? KIND_PATHS.pin}</svg>`;
+
+const LOC_SVG = '<svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.9"/></svg>';
 const CURRENT = { current: true, main: 'Your location' };
 
 const isPhone = () => window.matchMedia('(max-width: 760px)').matches;
@@ -355,7 +395,7 @@ function showSuggestions(list) {
     ? `<li class="s-head">${esc(s.main)}</li>`
     : s.empty
       ? `<li class="s-empty">${esc(s.main)}</li>`
-      : `<li role="option" data-i="${i}" aria-selected="false"><span class="s-icon">${s.current ? LOC_SVG : s.recent ? CLOCK_SVG : PIN_SVG}</span><span><div class="s-main">${esc(s.main)}</div>${s.sub ? `<div class="s-sub">${esc(s.sub)}</div>` : ''}</span></li>`).join('');
+      : `<li role="option" data-i="${i}" aria-selected="false"><span class="s-icon${s.current ? ' is-loc' : ''}">${s.current ? LOC_SVG : kindIcon(s.recent ? 'recent' : s.kind)}</span><span><div class="s-main">${esc(s.main)}</div>${s.sub ? `<div class="s-sub">${esc(s.sub)}</div>` : ''}</span></li>`).join('');
   ul.hidden = false;
 }
 
