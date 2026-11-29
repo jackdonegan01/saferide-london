@@ -356,7 +356,16 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
   .brand { display: none; }
   .field { height: 46px; }
   .prefs { margin-top: 8px; }
-  body.has-route .prefs .toggles, body.has-route .hint { display: none; }
+  /* The avoid chips stay available as one swipeable row; the note under them
+     goes once a route is showing, to leave room for the map. */
+  .toggles {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    margin: 8px -10px 0; padding: 0 10px;
+  }
+  .toggles::-webkit-scrollbar { display: none; }
+  .chip { flex: none; }
+  .chip span { white-space: nowrap; }
+  body.has-route .hint { display: none; }
   /* A bottom sheet you drag between three heights (set from app.js):
      peek (time and distance), summary, and full (with the scrolling step list). */
   #sheet {
