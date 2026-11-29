@@ -48,12 +48,12 @@ const routerReady = fetch('data/network.json').then((r) => r.json()).then((d) =>
 const THEMES = {
   light: {
     style: 'https://tiles.openfreemap.org/styles/liberty',
-    casing: '#ffffff', casingOpacity: 0.85, done: '#d5dae3', stepEdge: '#14213d',
+    casing: '#ffffff', casingOpacity: 0.85, done: '#d5dae3', stepEdge: '#ffffff', stepOpacity: 0.9,
     ltn: '#5c6bc0', planned: '#c77dd6', construction: '#8a6d3b', arrive: '#14213d',
   },
   dark: {
     style: 'https://tiles.openfreemap.org/styles/fiord',
-    casing: '#1b2130', casingOpacity: 0.7, done: '#6b7489', stepEdge: '#ffffff',
+    casing: '#1b2130', casingOpacity: 0.7, done: '#6b7489', stepEdge: '#ffffff', stepOpacity: 0.3,
     ltn: '#9fa8ff', planned: '#e0aaf0', construction: '#d1ae74', arrive: '#3d4a63',
   },
 };
@@ -176,7 +176,7 @@ async function addOverlays() {
   map.addLayer({
     id: 'route-step', type: 'line', source: 'route-step-src',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': t.stepEdge, 'line-width': lineWidth(16, 30), 'line-opacity': 0.3, 'line-blur': 3 },
+    paint: { 'line-color': t.stepEdge, 'line-width': lineWidth(16, 30), 'line-opacity': t.stepOpacity, 'line-blur': 3 },
   }, 'route-line');
 
   applyLayerPrefs();
