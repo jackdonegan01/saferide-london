@@ -697,7 +697,18 @@ function showSheet(html) {
   sheet.hidden = false;
   $('#summary').innerHTML = html;
   $('#steps').innerHTML = '';
+  $('#sheetActions').hidden = true;
+  setSnap(null); // a message: just fit it
 }
+// Start and Preview, pinned to the bottom of the sheet. Built here rather than in
+// index.html, so a briefly cached older page still works with this script.
+$('#summary').insertAdjacentHTML('afterend', `
+  <div id="sheetActions" class="actions-bar" hidden>
+    <button class="btn btn-primary" id="goBtn" type="button"></button>
+    <button class="btn btn-ghost" id="previewBtn" type="button">Preview</button>
+  </div>`);
+$('#goBtn').addEventListener('click', () => startNav());
+$('#previewBtn').addEventListener('click', () => startPreview(0));
 
 const ARROW = (angle, size = 20) => {
   if (Math.abs(angle) >= 170) {
@@ -725,21 +736,17 @@ function renderSummary(route) {
         <div class="elev-head"><span>Elevation</span><span id="elevStats" class="elev-stats">Loading…</span></div>
         <div class="elev-body"><div class="elev-plot" id="elevPlot"></div><div class="elev-scale" id="elevScale"></div></div>
       </div>
-      <div class="actions">
-        <button class="btn btn-primary" id="goBtn" type="button">${ARROW(0, 18)} Start</button>
-        <button class="btn btn-ghost" id="previewBtn" type="button">Preview</button>
-      </div>
     </div>`;
+  $('#goBtn').innerHTML = `${ARROW(0, 18)} Start`;
+  $('#sheetActions').hidden = false;
   $('#steps').innerHTML = route.steps.map((s, i) => `
     <li data-i="${i}">
       <span class="st-icon" style="background:${stepColor(s.cat)}">${s.cat === 'arrive' ? FLAG(18) : ARROW(s.angle, 18)}</span>
       <span><div class="st-text">${esc(s.text)}</div>${s.sub ? `<div class="st-sub">${esc(s.sub)}</div>` : ''}</span>
       <span class="st-dist">${s.length ? fmtDist(s.length) : ''}</span>
     </li>`).join('');
-  $('#goBtn').addEventListener('click', () => startNav());
-  $('#previewBtn').addEventListener('click', () => startPreview(0));
   document.body.classList.add('has-route');
-  $('#sheet').classList.add('collapsed');
+  setSnap('summary');
   loadElevation(route);
 }
 
@@ -761,7 +768,10 @@ async function loadElevation(route) {
     if (state.route === route && elevation?.length === n) drawElevation(ds, elevation, pts, route.length);
   } catch (err) {
     console.warn(err);
-    if (state.route === route) $('#elev')?.remove();
+    if (state.route === route) {
+      $('#elev')?.remove();
+      if (sheetSnap === 'summary') setSnap('summary'); // the summary got shorter
+    }
   }
 }
 
@@ -894,11 +904,93 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowLeft') showPreviewStep(preview.i - 1);
   else if (e.key === 'Escape') exitPreview();
 });
-$('#sheetHandle').addEventListener('click', () => $('#sheet').classList.toggle('collapsed'));
+// ---------- Bottom sheet (phones) ----------
+// Drag it (handle or summary) between three heights: peek (time and
+// distance), summary, and full (with the step list). It follows the finger,
+// settles on the nearest height, and a flick carries on to the next one.
+const sheetEl = $('#sheet');
+let sheetSnap = null;
+let sheetDrag = null;
+
+function snapHeights() {
+  const pad = parseFloat(getComputedStyle(sheetEl).paddingBottom) || 0;
+  const head = sheetEl.querySelector('.sum-head');
+  const sum = $('#summary');
+  // Start and Preview stick to the bottom of the sheet, so every height includes them.
+  const actions = $('#sheetActions').offsetHeight;
+  const peek = head.offsetTop + head.offsetHeight + 4 + actions + pad;
+  const summary = sum.offsetTop + sum.offsetHeight + actions + pad;
+  const full = Math.max(summary, Math.min(window.innerHeight * 0.88, sheetEl.scrollHeight));
+  return { peek, summary, full };
+}
+
+/** Move the sheet to `peek`, `summary` or `full`; null lets it fit its content. */
+function setSnap(name) {
+  if (!name || !isPhone() || !sheetEl.querySelector('.sum-head')) {
+    sheetSnap = null;
+    delete sheetEl.dataset.snap;
+    sheetEl.style.height = '';
+    return;
+  }
+  sheetSnap = name;
+  sheetEl.dataset.snap = name;
+  if (name !== 'full') sheetEl.scrollTop = 0;
+  sheetEl.style.height = `${snapHeights()[name]}px`;
+}
+
+sheetEl.addEventListener('pointerdown', (e) => {
+  if (!sheetSnap || e.button > 0) return;
+  // Buttons, the elevation chart and (when open) the step list keep their own gestures.
+  if (e.target.closest('button:not(.handle), a, input, .elev-plot')) return;
+  if (sheetSnap === 'full' && e.target.closest('.steps')) return;
+  sheetDrag = { id: e.pointerId, y0: e.clientY, h0: sheetEl.offsetHeight, moved: false, onHandle: !!e.target.closest('.handle'), trail: [] };
+  // Follow the pointer wherever it goes until it's released.
+  window.addEventListener('pointermove', moveSheetDrag);
+  window.addEventListener('pointerup', endSheetDrag);
+  window.addEventListener('pointercancel', endSheetDrag);
+});
+function moveSheetDrag(e) {
+  const d = sheetDrag;
+  if (!d || e.pointerId !== d.id) return;
+  const dy = e.clientY - d.y0;
+  if (!d.moved) {
+    if (Math.abs(dy) < 6) return; // still a tap
+    d.moved = true;
+    d.heights = snapHeights();
+    sheetEl.classList.add('dragging');
+  }
+  const h = Math.max(d.heights.peek, Math.min(d.heights.full, d.h0 - dy));
+  sheetEl.style.height = `${h}px`;
+  d.trail.push({ y: e.clientY, t: e.timeStamp });
+  if (d.trail.length > 6) d.trail.shift();
+}
+function endSheetDrag(e) {
+  const d = sheetDrag;
+  if (!d || e.pointerId !== d.id) return;
+  sheetDrag = null;
+  window.removeEventListener('pointermove', moveSheetDrag);
+  window.removeEventListener('pointerup', endSheetDrag);
+  window.removeEventListener('pointercancel', endSheetDrag);
+  if (!d.moved) {
+    // A tap on the handle: open fully, or back to the summary.
+    if (d.onHandle) setSnap(sheetSnap === 'full' ? 'summary' : sheetSnap === 'peek' ? 'summary' : 'full');
+    return;
+  }
+  sheetEl.classList.remove('dragging');
+  // Where the flick would carry it, from the speed of the last few moves.
+  const a = d.trail[0], b = d.trail[d.trail.length - 1];
+  const speed = a && b && b.t > a.t ? (b.y - a.y) / (b.t - a.t) : 0; // px/ms, + is downward
+  const aim = sheetEl.offsetHeight - speed * 250;
+  const [name] = Object.entries(d.heights).sort((p, q) => Math.abs(p[1] - aim) - Math.abs(q[1] - aim))[0];
+  setSnap(name);
+}
+window.addEventListener('resize', () => setSnap(sheetSnap));
 // Phones: keep the map buttons sitting just above the bottom sheet.
 new ResizeObserver(() => {
   const h = $('#sheet').hidden || window.innerWidth > 760 ? 0 : $('#sheet').offsetHeight;
   document.body.style.setProperty('--sheet-h', h + 'px');
+  // Pulled up high, the sheet leaves no room for them above it.
+  document.body.classList.toggle('sheet-tall', h > window.innerHeight * 0.6);
 }).observe($('#sheet'));
 
 // ---------- Navigation ----------
