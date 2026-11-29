@@ -1,4 +1,4 @@
-import { SafeRouter, MODES } from './router.js';
+import { SafeRouter, MODES, isCanalName } from './router.js';
 import { planRoute, CAT_INFO, fmtDist, fmtTime, pointAt, runAt, sliceRoute, bearing } from './directions.js';
 import { unlockAudio, say, prefetch, stop as stopVoice } from './voice.js';
 
@@ -86,7 +86,7 @@ map.addControl(new maplibregl.AttributionControl({
   customAttribution: `Cycle routes: <a href="${SOURCE_MAP}" target="_blank" rel="noopener">SafeCycleLDN</a> · Road legs: OSRM, BRouter · Search: Photon`,
 }), 'bottom-left');
 
-const NET_CATS = ['lane', 'park', 'shared', 'popup', 'protected'];
+const NET_CATS = ['lane', 'park', 'shared', 'canal', 'popup', 'protected'];
 const NET_LAYERS = NET_CATS.map((c) => 'net-' + c);
 const OPTIONAL_LAYERS = { ltn: ['ltn-fill', 'ltn-line'], planned: ['net-planned'], construction: ['net-construction'] };
 const layerPrefs = store.get('layers', { ltn: true, planned: false, construction: false });
@@ -94,7 +94,13 @@ const layerPrefs = store.get('layers', { ltn: true, planned: false, construction
 const lineWidth = (lo, hi) => ['interpolate', ['linear'], ['zoom'], 10, lo, 13, (lo + hi) / 2, 17, hi];
 
 const overlayData = Promise.all([
-  fetch('data/display.json').then((r) => r.json()),
+  fetch('data/display.json').then((r) => r.json()).then((display) => {
+    // Canal towpaths get their own colour, whichever category the source map files them under.
+    for (const f of display.features) {
+      if (NET_CATS.includes(f.properties.c) && isCanalName(f.properties.n ?? '')) f.properties.c = 'canal';
+    }
+    return display;
+  }),
   fetch('data/ltn.json').then((r) => r.json()),
 ]);
 
@@ -142,7 +148,7 @@ async function addOverlays() {
       paint: { 'line-color': t[id], 'line-width': lineWidth(1, 4), 'line-dasharray': dash, 'line-opacity': 0.8 },
     }, before);
   }
-  const widths = { lane: [0.8, 2.5], park: [1.2, 4], shared: [1.2, 4], popup: [1.5, 5], protected: [1.8, 6] };
+  const widths = { lane: [0.8, 2.5], park: [1.2, 4], shared: [1.2, 4], canal: [1.2, 4], popup: [1.5, 5], protected: [1.8, 6] };
   // An edge in the map's own tone keeps the routes readable over the base map.
   map.addLayer({
     id: 'net-casing', type: 'line', source: 'net', minzoom: 12,
@@ -513,7 +519,7 @@ $('#avoidCanals').addEventListener('change', (e) => { state.avoidCanals = e.targ
 
 // ---------- Key panel ----------
 const KEY_ITEMS = [
-  ['protected', 6], ['popup', 5], ['shared', 4], ['park', 4], ['lane', 2.5],
+  ['protected', 6], ['popup', 5], ['shared', 4], ['canal', 4], ['park', 4], ['lane', 2.5],
 ];
 function renderKey() {
   $('#keyList').innerHTML = KEY_ITEMS.map(([c, w]) =>
@@ -849,7 +855,7 @@ const stepColor = (cat) => (cat === 'arrive' ? T().arrive : CAT_INFO[cat].color)
 
 function renderSummary(route) {
   const eta = new Date(Date.now() + route.seconds * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  const order = ['protected', 'popup', 'park', 'shared', 'lane', 'road'];
+  const order = ['protected', 'popup', 'park', 'shared', 'canal', 'lane', 'road'];
   const cats = order.filter((c) => route.byCat[c] > 1);
   const bar = cats.map((c) => `<span style="width:${(route.byCat[c] / route.length) * 100}%;background:${CAT_INFO[c].color}"></span>`).join('');
   const mix = cats.map((c) => `<li><span class="swatch" style="background:${CAT_INFO[c].color}"></span>${CAT_INFO[c].short} ${fmtDist(route.byCat[c])}</li>`).join('');

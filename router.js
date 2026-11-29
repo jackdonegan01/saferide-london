@@ -19,7 +19,8 @@ const CAT_COST = { protected: 1, popup: 1.05, park: 1.05, shared: 1.2, lane: 1.3
 // their canal. Roads and bridges that merely carry a canal's name don't count.
 const CANAL = /canal|towpath|navigation|paddington (arm|basin)|limehouse (cut|basin)|river lea\b/i;
 const NOT_CANAL = /canal (road|bridge)/i;
-const CANAL_AVOID = 25;
+export const CANAL_AVOID = 25;
+export const isCanalName = (name) => CANAL.test(name) && !NOT_CANAL.test(name);
 
 export const MODES = {
   safest:   { roadPenalty: 4 },
@@ -49,7 +50,7 @@ export class SafeRouter {
     }
     this.lines = data.lines.map(([cat, i]) => {
       const name = data.names[i];
-      return { cat, name, canal: CANAL.test(name) && !NOT_CANAL.test(name) };
+      return { cat, name, canal: isCanalName(name) };
     });
 
     // Adjacency as flat arrays: kind 0 = network edge (ref = line), 1 = connector (ref = connector id).

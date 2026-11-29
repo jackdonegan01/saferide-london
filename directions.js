@@ -3,6 +3,8 @@
 // than it looked, then builds runs (stretches of one kind of infrastructure)
 // and turn-by-turn steps.
 
+import { isCanalName, CANAL_AVOID } from './router.js';
+
 // `color` is the one in use; the app picks it from `light`/`dark` by theme,
 // or `cbLight`/`cbDark` in colour-blind mode. The colour-blind sets avoid
 // red-against-green (based on the Okabe–Ito palette) and were checked for
@@ -12,6 +14,7 @@ export const CAT_INFO = {
   popup:     { label: 'Temporary protected lane', short: 'Pop-up lane', light: '#00D24E', dark: '#00D24E', cbLight: '#0072B2', cbDark: '#4DA3FF', speed: 4.4, safe: true },
   park:      { label: 'Park route · closed at night', short: 'Park', light: '#0097A7', dark: '#4DD0E1', cbLight: '#009E73', cbDark: '#3FD9B0', speed: 3.8, safe: true },
   shared:    { label: 'Shared path · watch for pedestrians', short: 'Shared path', light: '#E8700E', dark: '#E8700E', cbLight: '#E69F00', cbDark: '#FFB224', speed: 3.3, safe: true },
+  canal:     { label: 'Canal towpath · narrow, shared with walkers', short: 'Canal towpath', light: '#1565C0', dark: '#8C9EFF', cbLight: '#D55E00', cbDark: '#D55E00', speed: 3.3, safe: true },
   lane:      { label: 'Painted cycle lane', short: 'Painted lane', light: '#1B5E20', dark: '#2E7D32', cbLight: '#56B4E9', cbDark: '#BFE3FF', speed: 4.4, safe: false },
   road:      { label: 'On-road, no cycle route', short: 'Road', light: '#E0525A', dark: '#FF6B6B', cbLight: '#A0287D', cbDark: '#FF4FA3', speed: 4.2, safe: false },
 };
@@ -137,24 +140,37 @@ function groupLegs(hops) {
   return legs;
 }
 
+/** Towpaths show as their own type, whichever category the map files them under. */
+const lineCat = (line) => (line.canal ? 'canal' : line.cat);
+
+/** Metres of a road hop that run along a canal towpath. */
+function towpathMetres(router, road) {
+  return splitRoad(router, road)
+    .filter((p) => p.cat === 'canal')
+    .reduce((m, p) => m + p.coords.slice(1).reduce((s, c, i) => s + haversine(p.coords[i], c), 0), 0);
+}
+
 /** Plan a route; returns null when no route exists. */
 export async function planRoute(router, from, to, opts) {
   const known = new Map();
   let legs;
-  for (let iter = 0; iter < 4; iter++) {
+  for (let iter = 0; iter < 6; iter++) {
     const hops = router.route(from, to, opts, known);
     if (!hops) return null;
     legs = groupLegs(hops);
     const roadLegs = legs.filter((l) => l.kind === 'road');
     await Promise.all(roadLegs.map(async (l) => { l.road = await fetchRoad(l.from, l.to); }));
-    // A road hop much longer than its straight line (a river, a railway)
-    // gets its real length fed back in, and we plan again.
+    // Feed what each road hop turned out to be back in, and plan again if
+    // that changes things: one much longer than its straight line (a river,
+    // a railway), or, with Avoid canals on, one the road router sent along a
+    // towpath (it's priced like a towpath on the network).
     let surprised = false;
     for (const l of roadLegs) {
+      const towpath = opts.avoidCanals && towpathMetres(router, l.road) > 60;
       for (const k of l.keys) {
         if (known.has(k)) continue;
-        known.set(k, l.road.length / l.keys.length);
-        if (l.road.length > l.est * 1.7 + 80) surprised = true;
+        known.set(k, (l.road.length / l.keys.length) * (towpath ? CANAL_AVOID : 1));
+        if (towpath || l.road.length > l.est * 1.7 + 80) surprised = true;
       }
     }
     if (!surprised) break;
@@ -216,7 +232,7 @@ function splitRoad(router, road) {
     const line = typeof g.line === 'number' && g.line >= 0 ? router.lines[g.line] : null;
     const path = typeof g.line === 'string' ? g.line : null;
     return {
-      cat: line ? line.cat : path ? 'shared' : 'road',
+      cat: line ? lineCat(line) : path ? (isCanalName(path) ? 'canal' : 'shared') : 'road',
       name: line ? line.name : path || '',
       coords: pts.slice(g.from, g.to + 1),
       hints: road.hints.filter((h) => h.d >= start && h.d < end).map((h) => ({ ...h, d: h.d - start })),
@@ -241,8 +257,8 @@ function assemble(router, legs) {
       continue;
     }
     for (const h of leg.hops) {
-      const { cat, name } = router.lines[h.line];
-      push(cat, name, [[router.lon[h.a], router.lat[h.a]], [router.lon[h.b], router.lat[h.b]]]);
+      const line = router.lines[h.line];
+      push(lineCat(line), line.name, [[router.lon[h.a], router.lat[h.a]], [router.lon[h.b], router.lat[h.b]]]);
     }
   }
 
