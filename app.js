@@ -166,10 +166,20 @@ const endMarker = new maplibregl.Marker({ element: endEl, draggable: true, ancho
 startMarker.on('dragend', () => setPlace('from', pinPlace(startMarker.getLngLat())));
 endMarker.on('dragend', () => setPlace('to', pinPlace(endMarker.getLngLat())));
 
+// Your position: a blue dot (with a heading cone) while browsing, and a big
+// sat-nav style arrow while navigating. The arrow faces the screen rather than
+// lying flat, so the tilted map doesn't squash it.
 const locEl = document.createElement('div');
 locEl.className = 'loc-dot';
-locEl.innerHTML = '<div class="cone" hidden></div>';
-const locMarker = new maplibregl.Marker({ element: locEl, rotationAlignment: 'map' });
+locEl.innerHTML = `<div class="cone" hidden></div>
+  <svg class="nav-arrow" viewBox="0 0 88 88" width="88" height="88" aria-hidden="true">
+    <circle cx="44" cy="44" r="42" fill="#1a73e8" fill-opacity=".22"/>
+    <circle cx="44" cy="44" r="29" fill="#1a73e8" fill-opacity=".5"/>
+    <path d="M44 14 L44 55 L25 66 Z" fill="#ffffff"/>
+    <path d="M44 14 L63 66 L44 55 Z" fill="#d2e3fc"/>
+    <path d="M44 14 L63 66 L44 55 L25 66 Z" fill="none" stroke="#0b4fc4" stroke-width="2.5" stroke-linejoin="round"/>
+  </svg>`;
+const locMarker = new maplibregl.Marker({ element: locEl, rotationAlignment: 'map', pitchAlignment: 'viewport' });
 
 function pinPlace(ll) {
   const place = { lonlat: [ll.lng, ll.lat], label: 'Dropped pin' };
@@ -458,7 +468,12 @@ function locate() {
 }
 
 function showHere() {
+  if (!state.here) return;
   locMarker.setLngLat(state.here).addTo(map);
+  const navigating = nav.active && !!state.route;
+  locEl.classList.toggle('is-nav', navigating);
+  locMarker.setRotation(navigating ? navHeading() : 0);
+  if (navigating) return;
   const cone = locEl.querySelector('.cone');
   cone.hidden = state.heading === null;
   if (state.heading !== null) cone.style.transform = `rotate(${state.heading}deg)`;
@@ -777,6 +792,7 @@ function startNav() {
   $('#navBottom').hidden = false;
   popup.remove();
   elevDot.remove();
+  startMarker.remove(); // you've left it; the arrow shows where you are
   renderVoice();
   navigator.wakeLock?.request('screen').then((w) => { nav.wake = w; }).catch(() => {});
   startWatching();
@@ -792,6 +808,8 @@ function endNav() {
   $('#navTop').hidden = true;
   $('#navBottom').hidden = true;
   $('#recenterBtn').hidden = true;
+  showHere(); // back to the plain dot
+  if (state.from && !state.from.current) startMarker.setLngLat(state.from.lonlat).addTo(map);
   if (state.route) { drawRoute(state.route); fitRoute(state.route); }
   else map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
 }
@@ -813,8 +831,7 @@ $('#recenterBtn').addEventListener('click', () => { nav.follow = true; $('#recen
 function onPosition(lonlat, heading, accuracy) {
   state.here = lonlat;
   if (heading !== null && heading !== undefined) state.heading = heading;
-  showHere();
-  if (!nav.active || !state.route) return;
+  if (!nav.active || !state.route) { showHere(); return; }
 
   const snap = snapToRoute(state.route, lonlat, nav.along);
   const trusted = (accuracy ?? 0) < 60;
@@ -825,6 +842,7 @@ function onPosition(lonlat, heading, accuracy) {
     nav.off = 0;
     nav.along = snap.along;
   }
+  showHere(); // after updating progress, so the arrow and camera agree
   updateNav();
   if (nav.follow) followCamera();
 }
@@ -866,14 +884,23 @@ async function reroute(lonlat) {
   }
 }
 
+// Direction of travel: the GPS heading when moving, otherwise the direction
+// the route runs at your current point on it.
+function navHeading() {
+  return state.heading ?? bearing(pointAt(state.route, nav.along), pointAt(state.route, nav.along + 20));
+}
+
 function followCamera() {
   if (!state.here || !state.route) return;
-  const ahead = pointAt(state.route, nav.along + 15);
-  const hdg = state.heading ?? bearing(state.here, ahead);
+  // Like a car sat-nav: your arrow sits ~72% of the way down the screen, so
+  // most of the view is the road ahead. Padding moves the map's centre there.
+  const H = map.getContainer().clientHeight;
+  const bottom = $('#navBottom').offsetHeight + 10;
+  const top = Math.max(0, Math.min(Math.round(H * 0.44) + bottom, H - bottom - 40));
   map.easeTo({
-    center: state.here, bearing: hdg, pitch: 50, zoom: 17,
+    center: state.here, bearing: navHeading(), pitch: 55, zoom: 17,
     duration: 900, easing: (t) => t,
-    padding: { top: 140, bottom: 160, left: 0, right: 0 },
+    padding: { top, bottom, left: 0, right: 0 },
   });
 }
 

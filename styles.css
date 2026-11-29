@@ -244,6 +244,10 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
 
 /* ---------- Map bits ---------- */
 .loc-dot { width: 22px; height: 22px; position: relative; }
+.loc-dot .nav-arrow { display: none; }
+.loc-dot.is-nav { width: 88px; height: 88px; }
+.loc-dot.is-nav::before, .loc-dot.is-nav::after, .loc-dot.is-nav .cone { display: none; }
+.loc-dot.is-nav .nav-arrow { display: block; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .4)); }
 .loc-dot::before {
   content: ""; position: absolute; inset: 3px; border-radius: 50%;
   background: #1a73e8; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .35);
