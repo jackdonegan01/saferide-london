@@ -1,6 +1,6 @@
 import { SafeRouter, MODES, isCanalName } from './router.js';
 import { planRoute, CAT_INFO, fmtDist, fmtTime, pointAt, runAt, sliceRoute, bearing } from './directions.js';
-import { unlockAudio, say, stop as stopVoice } from './voice.js';
+import { unlockAudio, say, stop as stopVoice, preferVoice, currentVoice, englishVoices, onVoicesChanged } from './voice.js';
 
 const LONDON_BBOX = [-0.56, 51.26, 0.36, 51.70];
 const PHOTON = 'https://photon.komoot.io';
@@ -8,6 +8,9 @@ const SOURCE_MAP = 'https://www.google.com/maps/d/viewer?mid=1XlpvN9R-Wg7qZHyezO
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IS_ANDROID = /Android/.test(navigator.userAgent);
+const STANDALONE = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
 // ---------- Preferences (per-device conveniences only) ----------
 const store = {
@@ -735,12 +738,21 @@ function issueUrl(title, body) {
 const MENU_ICON = (d) => `<svg class="menu-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 $('#settingsPanel').insertAdjacentHTML('beforeend', `
   <div class="menu">
+    <button class="menu-row" type="button" data-page="voicePage"><span>Voice<small id="voiceSummary"></small></span>${MENU_ICON('M9 5l7 7-7 7')}</button>
     <button class="menu-row" type="button" data-page="permPage"><span>Location & compass<small id="permSummary"></small></span>${MENU_ICON('M9 5l7 7-7 7')}</button>
     <button class="menu-row" type="button" data-page="privacyPage"><span>Privacy</span>${MENU_ICON('M9 5l7 7-7 7')}</button>
     <a class="menu-row" id="reportGeneral" target="_blank" rel="noopener"
       href="${esc(issueUrl('', '**What happened?**\n\n\n**Where?** (a street, junction or route name)\n'))}">
       <span>Report a problem<small>On GitHub: needs a free account, and reports are public</small></span>${MENU_ICON('M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5')}
     </a>
+  </div>
+  <div class="panel-page" id="voicePage" hidden>
+    <button class="page-back" type="button">${MENU_ICON('M15 5l-7 7 7 7')}Settings</button>
+    <h2>Voice</h2>
+    <p class="page-intro">Directions are read out by a voice on your phone. Tap one to hear it and use it.</p>
+    <button class="btn btn-ghost panel-btn" id="voiceSample" type="button">${MENU_ICON('M8 5v14l11-7z')}Play a sample</button>
+    <div class="menu" id="voiceList" role="radiogroup" aria-label="Voice"></div>
+    <p class="credit" id="voiceTip"></p>
   </div>
   <div class="panel-page" id="permPage" hidden>
     <button class="page-back" type="button">${MENU_ICON('M15 5l-7 7 7 7')}Settings</button>
@@ -789,6 +801,64 @@ function openSettingsPage(id) {
 }
 for (const row of document.querySelectorAll('#settingsPanel [data-page]')) row.addEventListener('click', () => showSettingsPage(row.dataset.page));
 for (const back of document.querySelectorAll('#settingsPanel .page-back')) back.addEventListener('click', () => showSettingsPage(null));
+
+// Settings > Voice: hear the device's English voices and pick one for directions.
+const VOICE_SAMPLE = 'In 100 metres, turn right onto CS3';
+const REGIONS = new Intl.DisplayNames(['en-GB'], { type: 'region' });
+const CHECK = MENU_ICON('M5 12.5l4.5 4.5L19 7');
+preferVoice(store.get('voiceName', null));
+
+function voiceDetail(v) {
+  const region = v.lang.split(/[-_]/)[1]?.toUpperCase();
+  const where = region === 'GB' ? 'UK' : region === 'US' ? 'US' : region ? REGIONS.of(region) : '';
+  const quality = /premium/i.test(v.name + v.voiceURI) ? 'Premium' : /enhanced/i.test(v.name + v.voiceURI) ? 'Enhanced'
+    : /neural|natural/i.test(v.name) ? 'Natural' : '';
+  return [`English${where ? ` (${where})` : ''}`, quality].filter(Boolean).join(' · ');
+}
+// "Daniel (Enhanced)", "Eddy (English (United Kingdom))" → "Daniel": the details show underneath.
+const voiceTitle = (v) => v.name.replace(/\s*\(.*\)\s*$/, '');
+
+function renderVoices() {
+  const list = englishVoices();
+  const saved = store.get('voiceName', null);
+  const chosen = list.some((v) => v.name === saved) ? saved : null; // a voice since removed falls back to automatic
+  const chosenVoice = list.find((v) => v.name === chosen);
+  $('#voiceSummary').textContent = window.speechSynthesis
+    ? (chosenVoice ? voiceTitle(chosenVoice) : `Automatic${list[0] ? ` (${voiceTitle(list[0])})` : ''}`) : 'Not available';
+  if (!window.speechSynthesis) {
+    $('#voiceList').innerHTML = '<p class="menu-empty">This browser can’t speak directions.</p>';
+    $('#voiceSample').hidden = true;
+    return;
+  }
+  const rows = [
+    { name: '', title: 'Automatic', sub: list[0] ? `The best British voice here: ${voiceTitle(list[0])}` : 'The best British voice on this device' },
+    ...list.map((v) => ({ name: v.name, title: voiceTitle(v), sub: voiceDetail(v) })),
+  ];
+  $('#voiceList').innerHTML = list.length
+    ? rows.map((r) => {
+      const on = r.name === (chosen ?? '');
+      return `<button class="menu-row" type="button" role="radio" aria-checked="${on}" data-voice="${esc(r.name)}"><span>${esc(r.title)}<small>${esc(r.sub)}</small></span>${on ? CHECK : ''}</button>`;
+    }).join('')
+    : '<p class="menu-empty">Loading the voices on this device…</p>';
+  $('#voiceTip').innerHTML = IS_IOS
+    ? 'For more natural voices, open the iPhone <b>Settings</b> app, go to <b>Accessibility → Spoken Content → Voices → English</b>, and download an <b>Enhanced</b> or <b>Premium</b> voice. It shows up here next time you open the app.'
+    : IS_ANDROID
+      ? 'For more voices, open your phone’s <b>Settings</b>, search for <b>Text-to-speech</b>, and install more voice data from your speech engine’s settings.'
+      : 'These are the voices installed on this device.';
+}
+$('#voiceList').addEventListener('click', (e) => {
+  const row = e.target.closest('[data-voice]');
+  if (!row) return;
+  const name = row.dataset.voice || null;
+  store.set('voiceName', name);
+  preferVoice(name);
+  renderVoices();
+  $(`#voiceList [data-voice="${CSS.escape(name ?? '')}"]`)?.focus();
+  say(VOICE_SAMPLE);
+});
+$('#voiceSample').addEventListener('click', () => say(VOICE_SAMPLE));
+onVoicesChanged(renderVoices);
+renderVoices();
 $('#clearRecent').addEventListener('click', (e) => {
   store.set('recent', []);
   e.currentTarget.textContent = 'Recent searches cleared';
@@ -944,9 +1014,6 @@ $('#locateBtn').addEventListener('click', async () => {
 // asks again when it can, and otherwise explains how to switch it back on.
 const perm = { location: navigator.geolocation ? 'unknown' : 'none', compass: store.get('compass', 'unknown') };
 const compassNeedsAsk = () => typeof window.DeviceOrientationEvent?.requestPermission === 'function';
-const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const IS_ANDROID = /Android/.test(navigator.userAgent);
-const STANDALONE = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const PERM_LABEL = { granted: 'On', denied: 'Blocked', none: 'Not available', unknown: 'Not allowed yet', prompt: 'Not allowed yet' };
 
 function setLocPerm(st) {

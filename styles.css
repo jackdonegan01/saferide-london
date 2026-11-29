@@ -301,6 +301,12 @@ body.searching .field input:not(:placeholder-shown) ~ .f-clear { display: grid; 
   border: 0; border-radius: 8px; background: transparent; color: var(--accent); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
 }
 .page-back .menu-icon { color: currentColor; }
+/* Settings > Voice */
+.page-intro { margin: 0 0 12px; font-size: 13px; color: var(--muted); line-height: 1.45; }
+#voiceSample .menu-icon { color: currentColor; }
+#voiceList { margin-top: 12px; }
+#voiceList [aria-checked="true"] .menu-icon { color: var(--accent); }
+.menu-empty { margin: 0; padding: 14px; font-size: 13px; color: var(--muted); }
 /* Settings > Location & compass */
 .perm { margin-top: 14px; font-size: 13px; color: var(--muted); line-height: 1.45; }
 .perm + .perm { padding-top: 14px; border-top: 1px solid var(--line); }
