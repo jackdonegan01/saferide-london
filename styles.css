@@ -349,7 +349,7 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
 .toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 6;
   background: var(--inverse-bg); color: var(--inverse-ink); padding: 10px 16px; border-radius: 12px;
-  font-size: 14px; box-shadow: var(--shadow); max-width: calc(100% - 32px);
+  font-size: 14px; box-shadow: var(--shadow); width: max-content; max-width: calc(100% - 32px);
 }
 
 /* ---------- Map bits ---------- */
@@ -438,6 +438,7 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
   .handle::before { content: ""; display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 10px auto 0; }
   .sum { padding-top: 2px; }
   .route-close { top: 24px; }
+  .toast { bottom: calc(var(--sheet-h, 0px) + 12px); } /* above the route sheet */
   .fabs { right: 10px; bottom: calc(var(--sheet-h, 0px) + 16px); transition: opacity .2s; }
   body.sheet-tall .fabs { opacity: 0; pointer-events: none; }
   body.navigating .fabs { bottom: 150px; }

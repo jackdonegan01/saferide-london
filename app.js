@@ -544,9 +544,22 @@ function renderPrefs() {
 document.querySelectorAll('.modes button').forEach((b) => b.addEventListener('click', () => {
   state.mode = b.dataset.mode; store.set('mode', state.mode); renderPrefs(); requestRoute();
 }));
-$('#avoidParks').addEventListener('change', (e) => { state.avoidParks = e.target.checked; state.parksAuto = false; renderPrefs(); requestRoute(); });
-$('#avoidShared').addEventListener('change', (e) => { state.avoidShared = e.target.checked; store.set('avoidShared', state.avoidShared); renderPrefs(); requestRoute(); });
-$('#avoidCanals').addEventListener('change', (e) => { state.avoidCanals = e.target.checked; store.set('avoidCanals', state.avoidCanals); renderPrefs(); requestRoute(); });
+$('#avoidParks').addEventListener('change', (e) => { state.avoidParks = e.target.checked; state.parksAuto = false; renderPrefs(); replanAvoiding('avoidParks'); });
+$('#avoidShared').addEventListener('change', (e) => { state.avoidShared = e.target.checked; store.set('avoidShared', state.avoidShared); renderPrefs(); replanAvoiding('avoidShared'); });
+$('#avoidCanals').addEventListener('change', (e) => { state.avoidCanals = e.target.checked; store.set('avoidCanals', state.avoidCanals); renderPrefs(); replanAvoiding('avoidCanals'); });
+
+// After an avoid option is switched on, say so if the new route still can't avoid it.
+const AVOID_NOTES = {
+  avoidParks: ['park', 'parks', 'is in a park'],
+  avoidShared: ['shared', 'shared paths', 'is shared with people walking'],
+  avoidCanals: ['canal', 'canals', 'is on a towpath'],
+};
+async function replanAvoiding(key) {
+  const route = await requestRoute();
+  const [cat, what, where] = AVOID_NOTES[key];
+  const left = route?.byCat[cat] ?? 0;
+  if (state[key] && left > 50) toast(`Couldn’t avoid ${what}: ${fmtDist(left)} of this route ${where}`);
+}
 
 // ---------- Key panel ----------
 const KEY_ITEMS = [
