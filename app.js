@@ -878,20 +878,67 @@ function renderSummary(route) {
 }
 
 // ---------- Elevation profile ----------
+// Heights come from the free public terrain tiles on AWS (images whose pixel
+// colours encode height; no key or daily limit), with Open-Meteo's elevation
+// API as a backup.
+const TERRAIN_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
+const TERRAIN_ZOOM = 13; // ~20 m per pixel in London; a few tiles cover a ride
 const ELEVATION_API = 'https://api.open-meteo.com/v1/elevation';
+const terrainTiles = new Map(); // "z/x/y" -> Promise<pixel data | null>
 const elevDotEl = Object.assign(document.createElement('div'), { className: 'elev-dot' });
 const elevDot = new maplibregl.Marker({ element: elevDotEl });
 
+function terrainTile(key) {
+  if (!terrainTiles.has(key)) {
+    terrainTiles.set(key, new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        const canvas = Object.assign(document.createElement('canvas'), { width: 256, height: 256 });
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0);
+        resolve(ctx.getImageData(0, 0, 256, 256).data);
+      };
+      img.onerror = () => { terrainTiles.delete(key); resolve(null); };
+      img.src = `${TERRAIN_TILES}/${key}.png`;
+    }));
+  }
+  return terrainTiles.get(key);
+}
+
+async function heightsFromTiles(pts) {
+  const n = 2 ** TERRAIN_ZOOM;
+  return Promise.all(pts.map(async ([lon, lat]) => {
+    const x = ((lon + 180) / 360) * n;
+    const r = (lat * Math.PI) / 180;
+    const y = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n;
+    const data = await terrainTile(`${TERRAIN_ZOOM}/${Math.floor(x)}/${Math.floor(y)}`);
+    if (!data) throw new Error('terrain tile unavailable');
+    const i = (Math.floor((y % 1) * 256) * 256 + Math.floor((x % 1) * 256)) * 4;
+    return data[i] * 256 + data[i + 1] + data[i + 2] / 256 - 32768; // "terrarium" encoding, metres
+  }));
+}
+
+async function heightsFromApi(pts) {
+  const res = await fetch(`${ELEVATION_API}?latitude=${pts.map((p) => p[1].toFixed(5)).join(',')}&longitude=${pts.map((p) => p[0].toFixed(5)).join(',')}`);
+  if (!res.ok) throw new Error(`elevation ${res.status}`);
+  return (await res.json()).elevation;
+}
+
 async function loadElevation(route) {
   elevDot.remove();
-  // Up to 100 evenly spaced samples (the API's per-request limit), ~1 per 60 m.
+  // Up to 100 evenly spaced samples (the backup API's per-request limit), ~1 per 60 m.
   const n = Math.max(20, Math.min(100, Math.round(route.length / 60)));
   const ds = Array.from({ length: n }, (_, i) => (route.length * i) / (n - 1));
   const pts = ds.map((d) => pointAt(route, d));
   try {
-    const res = await fetch(`${ELEVATION_API}?latitude=${pts.map((p) => p[1].toFixed(5)).join(',')}&longitude=${pts.map((p) => p[0].toFixed(5)).join(',')}`);
-    if (!res.ok) throw new Error(`elevation ${res.status}`);
-    const { elevation } = await res.json();
+    let elevation;
+    try {
+      elevation = await heightsFromTiles(pts);
+    } catch (err) {
+      console.warn(err);
+      elevation = await heightsFromApi(pts);
+    }
     if (state.route === route && elevation?.length === n) drawElevation(ds, elevation, pts, route.length);
   } catch (err) {
     console.warn(err);
