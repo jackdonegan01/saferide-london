@@ -301,10 +301,35 @@ export function runAt(route, d) {
   return route.runs.find((r) => d < r.end) || route.runs[route.runs.length - 1];
 }
 
-function turnAt(route, d) {
-  const before = bearing(pointAt(route, d - 25), pointAt(route, d));
-  const after = bearing(pointAt(route, d), pointAt(route, d + 25));
+function turnAt(route, d, win = 25) {
+  const before = bearing(pointAt(route, d - win), pointAt(route, d));
+  const after = bearing(pointAt(route, d), pointAt(route, d + win));
   return ((after - before + 540) % 360) - 180;
+}
+
+/**
+ * Real turns along a stretch of mapped route, e.g. where a cycleway turns at
+ * a junction. Compares the direction over the 20 m before and after each
+ * point, so small wiggles in the hand-drawn map lines don't count.
+ */
+function bendsBetween(route, start, end) {
+  const STEP = 5, MIN_ANGLE = 45, EDGE = 25;
+  const bends = [];
+  let cluster = null;
+  for (let d = start + EDGE; d <= end - EDGE; d += STEP) {
+    const angle = turnAt(route, d, 20);
+    if (Math.abs(angle) >= MIN_ANGLE) {
+      // Neighbouring samples see the same corner; keep its sharpest point.
+      if (cluster && d - cluster.last <= STEP) {
+        cluster.last = d;
+        if (Math.abs(angle) > Math.abs(cluster.angle)) Object.assign(cluster, { at: d, angle });
+      } else {
+        cluster = { at: d, angle, last: d };
+        bends.push(cluster);
+      }
+    }
+  }
+  return bends;
 }
 
 export function turnWords(delta) {
@@ -372,6 +397,18 @@ function buildSteps(route) {
         const at = run.start + h.d;
         if (h.d < 20 || run.end - at < 20 || h.text === 'Continue') continue;
         steps.push({ at, angle: h.angle, cat: run.cat, text: h.name ? `${h.text} onto ${h.name}` : h.text, sub });
+      }
+    }
+    // Turns along the same mapped route (the road router already gave us
+    // the turns on roads), unless one of its own turns is already there.
+    if (!road) {
+      for (const b of bendsBetween(route, seg.start, seg.end)) {
+        if (steps.some((s) => Math.abs(s.at - b.at) < 25)) continue;
+        const verb = turnWords(b.angle);
+        steps.push({
+          at: b.at, angle: b.angle, cat: runAt(route, b.at).cat, sub,
+          text: seg.name ? `${verb} to stay on ${seg.name}` : verb,
+        });
       }
     }
   });
