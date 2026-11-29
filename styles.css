@@ -373,7 +373,9 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
   #sheet {
     position: absolute; left: 0; right: 0; bottom: 0;
     border-radius: 18px 18px 0 0; max-height: 88%;
-    padding-bottom: env(safe-area-inset-bottom);
+    /* No top padding: the sticky handle has to meet the top edge, or the step
+       list shows through the gap above it when scrolled. */
+    padding: 0 0 env(safe-area-inset-bottom);
     overflow: hidden;
     transition: height .3s cubic-bezier(.2, .8, .2, 1);
   }
@@ -382,10 +384,10 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
   /* Dragging the handle or summary moves the sheet; only the step list scrolls. */
   .handle, #summary, .actions-bar { touch-action: none; -webkit-user-select: none; user-select: none; }
   .handle {
-    display: block; width: 100%; height: 22px; border: 0; background: var(--bg); position: sticky; top: 0; z-index: 1;
+    display: block; width: 100%; height: 26px; border: 0; background: var(--bg); position: sticky; top: 0; z-index: 1;
     cursor: grab;
   }
-  .handle::before { content: ""; display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 6px auto 0; }
+  .handle::before { content: ""; display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 10px auto 0; }
   .sum { padding-top: 2px; }
   .fabs { right: 10px; bottom: calc(var(--sheet-h, 0px) + 16px); transition: opacity .2s; }
   body.sheet-tall .fabs { opacity: 0; pointer-events: none; }
