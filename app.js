@@ -65,6 +65,10 @@ const lineWidth = (lo, hi) => ['interpolate', ['linear'], ['zoom'], 10, lo, 13, 
 
 map.on('load', async () => {
   map.resize(); // in case the page was laid out while hidden
+  // Start the credits collapsed (an ⓘ button) so they don't cover the map buttons on phones.
+  const attrib = document.querySelector('.maplibregl-ctrl-attrib');
+  attrib?.classList.remove('maplibregl-compact-show');
+  attrib?.removeAttribute('open');
   // Draw above roads, bridges and buildings but under the labels.
   const styleLayers = map.getStyle().layers;
   const before = styleLayers[styleLayers.findLastIndex((l) => l.type !== 'symbol') + 1]?.id;
@@ -211,30 +215,92 @@ async function geocode(q) {
   const url = `${PHOTON}/api/?q=${encodeURIComponent(q)}&limit=6&lang=en&lat=${c.lat}&lon=${c.lng}&bbox=${LONDON_BBOX.join(',')}`;
   const res = await fetch(url);
   const data = await res.json();
-  return data.features.map((f) => ({ lonlat: f.geometry.coordinates, ...describe(f.properties) }));
+  // The same place often comes back several times (building, museum, entrance…).
+  const seen = new Set();
+  return data.features
+    .map((f) => ({ lonlat: f.geometry.coordinates, ...describe(f.properties) }))
+    .filter((p) => !seen.has(p.main + '|' + p.sub) && seen.add(p.main + '|' + p.sub));
 }
 
 const PIN_SVG = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="9" r="2.5" fill="currentColor"/></svg>';
 const LOC_SVG = '<svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="4" fill="#1a73e8"/><circle cx="12" cy="12" r="8" fill="none" stroke="#1a73e8" stroke-width="2"/></svg>';
+const CLOCK_SVG = '<svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const CURRENT = { current: true, main: 'Your location' };
+
+const isPhone = () => window.matchMedia('(max-width: 760px)').matches;
+const searching = () => document.body.classList.contains('searching');
+
+// On phones, searching takes over the screen: one field, a back button and a
+// full-height results list. It's a history entry, so the system Back gesture closes it.
+let searchEntry = false; // whether this page pushed a history entry for the open search
+if (history.state?.search) history.replaceState(null, ''); // left over from a reload mid-search
+
+function openSearch(which) {
+  if (!isPhone()) return;
+  $('#planner').dataset.active = which;
+  if (searching()) return;
+  document.body.classList.add('searching');
+  history.pushState({ search: true }, '');
+  searchEntry = true;
+}
+
+function closeSearch() {
+  if (!searching()) return;
+  document.body.classList.remove('searching');
+  $('#suggest').hidden = true;
+  inputs[activeField]?.blur();
+  renderField('from');
+  renderField('to');
+  if (searchEntry) { searchEntry = false; history.back(); }
+}
+window.addEventListener('popstate', () => { searchEntry = false; closeSearch(); });
+$('#searchBack').addEventListener('click', () => closeSearch());
+
+// Before anything is typed: your location (for the start) and recent places.
+function startingList(which) {
+  const recent = store.get('recent', []);
+  const list = which === 'from' ? [CURRENT] : [];
+  if (recent.length) list.push({ head: true, main: 'Recent' }, ...recent.map((r) => ({ ...r, recent: true })));
+  else if (searching()) list.push({ empty: true, main: 'Search for a place, street or postcode in London' });
+  return list;
+}
+
+function remember(s) {
+  const recent = store.get('recent', []).filter((r) => r.main !== s.main || r.sub !== s.sub);
+  store.set('recent', [{ lonlat: s.lonlat, main: s.main, sub: s.sub || '' }, ...recent].slice(0, 6));
+}
 
 function showSuggestions(list) {
   suggestions = list;
   selIdx = -1;
   const ul = $('#suggest');
   if (!list.length) { ul.hidden = true; return; }
-  ul.innerHTML = list.map((s, i) => s.empty
-    ? `<li class="s-empty">${esc(s.main)}</li>`
-    : `<li role="option" data-i="${i}" aria-selected="false"><span class="s-icon">${s.current ? LOC_SVG : PIN_SVG}</span><span><div class="s-main">${esc(s.main)}</div>${s.sub ? `<div class="s-sub">${esc(s.sub)}</div>` : ''}</span></li>`).join('');
+  ul.innerHTML = list.map((s, i) => s.head
+    ? `<li class="s-head">${esc(s.main)}</li>`
+    : s.empty
+      ? `<li class="s-empty">${esc(s.main)}</li>`
+      : `<li role="option" data-i="${i}" aria-selected="false"><span class="s-icon">${s.current ? LOC_SVG : s.recent ? CLOCK_SVG : PIN_SVG}</span><span><div class="s-main">${esc(s.main)}</div>${s.sub ? `<div class="s-sub">${esc(s.sub)}</div>` : ''}</span></li>`).join('');
   ul.hidden = false;
 }
 
 function pick(i) {
   const s = suggestions[i];
-  if (!s || s.empty) return;
+  if (!s || s.empty || s.head) return;
   const which = activeField;
+  const place = s.current ? { current: true } : { lonlat: s.lonlat, label: s.main };
+  if (!s.current) remember(s);
+  if (which === 'from' && !state.to) {
+    // Start chosen but nowhere to go yet: carry straight on to the destination.
+    inputs.from.blur();
+    setPlace('from', place);
+    $('#planner').dataset.active = 'to'; // a hidden field can't take focus
+    inputs.to.focus();
+    return;
+  }
   $('#suggest').hidden = true;
+  closeSearch();
   inputs[which].blur();
-  setPlace(which, s.current ? { current: true } : { lonlat: s.lonlat, label: s.main });
+  setPlace(which, place);
   if (!s.current) map.easeTo({ center: s.lonlat, zoom: Math.max(map.getZoom(), 13) });
 }
 
@@ -243,23 +309,28 @@ for (const which of ['from', 'to']) {
   const el = inputs[which];
   el.addEventListener('focus', () => {
     activeField = which;
+    openSearch(which);
     if (state[which]?.current) { el.value = ''; el.classList.remove('is-current'); }
     el.select();
-    if (which === 'from' && !el.value) showSuggestions([{ current: true, main: 'Your location' }]);
+    showSuggestions(startingList(which));
   });
   el.addEventListener('blur', () => setTimeout(() => {
-    if (document.activeElement !== el) { $('#suggest').hidden = true; renderField(which); }
+    // Full-screen search stays open when the keyboard is dismissed (to scroll
+    // the results); it closes on a pick or Back.
+    if (searching() || document.activeElement === el) return;
+    $('#suggest').hidden = true;
+    renderField(which);
   }, 150));
   el.addEventListener('input', () => {
     clearTimeout(searchTimer);
     const q = el.value.trim();
-    if (q.length < 2) { showSuggestions(which === 'from' ? [{ current: true, main: 'Your location' }] : []); return; }
+    if (q.length < 2) { showSuggestions(startingList(which)); return; }
     searchTimer = setTimeout(async () => {
       const seq = ++searchSeq;
       try {
         const res = await geocode(q);
-        if (seq !== searchSeq || document.activeElement !== el) return;
-        const extra = which === 'from' ? [{ current: true, main: 'Your location' }] : [];
+        if (seq !== searchSeq || activeField !== which || (document.activeElement !== el && !searching())) return;
+        const extra = which === 'from' ? [CURRENT] : [];
         showSuggestions(res.length ? [...extra, ...res] : [...extra, { empty: true, main: 'No places found in London' }]);
       } catch {
         showSuggestions([{ empty: true, main: 'Search is unavailable right now' }]);
@@ -278,7 +349,7 @@ for (const which of ['from', 'to']) {
       const li = items[Math.max(0, selIdx)];
       if (li) pick(+li.dataset.i);
     } else if (e.key === 'Escape') {
-      el.blur();
+      if (searching()) closeSearch(); else el.blur();
     }
   });
 }
@@ -805,7 +876,7 @@ function writeUrl() {
     q.set(w, p.lonlat.map((v) => v.toFixed(5)).join(','));
     q.set(w + 'Name', p.label);
   }
-  history.replaceState(null, '', q.toString() ? '?' + q : location.pathname);
+  history.replaceState(history.state, '', q.toString() ? '?' + q : location.pathname);
 }
 
 // ---------- Misc ----------
