@@ -62,9 +62,10 @@ async function osrmLeg(from, to) {
   if (!route) throw new Error('OSRM: no route');
   const coords = route.geometry.coordinates;
   const lead = haversine(from, coords[0]);
-  const hints = [];
+  const hints = [], names = [];
   let d = lead;
   for (const s of route.legs[0].steps) {
+    names.push({ d, end: d + s.distance, name: s.name });
     const { type, modifier = 'straight', exit } = s.maneuver;
     const angle = MODIFIER_ANGLE[modifier] ?? 0;
     const skip = type === 'depart' || type === 'arrive' ||
@@ -77,7 +78,7 @@ async function osrmLeg(from, to) {
     }
     d += s.distance;
   }
-  return { coords: [from, ...coords, to], length: lead + route.distance + haversine(coords[coords.length - 1], to), hints };
+  return { coords: [from, ...coords, to], length: lead + route.distance + haversine(coords[coords.length - 1], to), hints, names };
 }
 
 async function brouterLeg(from, to) {
@@ -156,6 +157,69 @@ export async function planRoute(router, from, to, opts) {
   return assemble(router, legs);
 }
 
+const MATCH_MIN = 40; // metres along a mapped route before a road stretch counts as on it
+const GAP_MAX = 25;   // brief misses inside a matched stretch are smoothed over
+// Off-road paths the road router names (e.g. "Regent's Canal towpath") but the map doesn't have.
+const PATH_NAME = /towpath|canal|navigation|\bpath\b|greenway|\bwalk\b|\btrail\b/i;
+const NOT_PATH = /\b(road|street|avenue|lane|bridge|place|row)\b/i;
+
+/**
+ * Split on-road geometry into pieces: stretches that actually run along a
+ * mapped route (e.g. a canal towpath the road router chose) take that route's
+ * category and name, as do stretches on a named off-road path; the rest stays "road".
+ * A piece's label is a line index, a path name (string), or -1 for road.
+ */
+function splitRoad(router, road) {
+  const pathAt = (d) => {
+    const r = (road.names || []).find((n) => d >= n.d && d < n.end);
+    return r && PATH_NAME.test(r.name) && !NOT_PATH.test(r.name) ? r.name : -1;
+  };
+  const pts = [road.coords[0]], cum = [0];
+  for (let i = 1; i < road.coords.length; i++) {
+    const a = road.coords[i - 1], b = road.coords[i];
+    const len = haversine(a, b), n = Math.max(1, Math.ceil(len / 15));
+    for (let k = 1; k <= n; k++) {
+      pts.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
+      cum.push(cum[cum.length - 1] + len / n);
+    }
+  }
+
+  let groups = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    let line = router.lineAlong(pts[i], pts[i + 1]);
+    if (line < 0) line = pathAt((cum[i] + cum[i + 1]) / 2);
+    const last = groups[groups.length - 1];
+    if (last && last.line === line) last.to = i + 1;
+    else groups.push({ line, from: i, to: i + 1 });
+  }
+  const len = (g) => cum[g.to] - cum[g.from];
+  const merge = (gs) => gs.reduce((out, g) => {
+    const last = out[out.length - 1];
+    if (last && last.line === g.line) last.to = g.to; else out.push({ ...g });
+    return out;
+  }, []);
+  // Matches too short to be "riding along it" become road; then short road
+  // gaps between two stretches of the same route are filled in.
+  groups = merge(groups.map((g) => (g.line !== -1 && len(g) < MATCH_MIN ? { ...g, line: -1 } : g)));
+  groups = merge(groups.map((g, i) => {
+    const prev = groups[i - 1], next = groups[i + 1];
+    return g.line === -1 && prev && next && prev.line === next.line && len(g) < GAP_MAX ? { ...g, line: prev.line } : g;
+  }));
+
+  return groups.map((g) => {
+    const start = cum[g.from], end = cum[g.to];
+    const line = typeof g.line === 'number' && g.line >= 0 ? router.lines[g.line] : null;
+    const path = typeof g.line === 'string' ? g.line : null;
+    return {
+      cat: line ? line.cat : path ? 'shared' : 'road',
+      name: line ? line.name : path || '',
+      coords: pts.slice(g.from, g.to + 1),
+      hints: road.hints.filter((h) => h.d >= start && h.d < end).map((h) => ({ ...h, d: h.d - start })),
+      approx: road.approx,
+    };
+  });
+}
+
 function assemble(router, legs) {
   const runs = [];
   const push = (cat, name, coords, extra = {}) => {
@@ -168,7 +232,7 @@ function assemble(router, legs) {
   };
   for (const leg of legs) {
     if (leg.kind === 'road') {
-      push('road', '', leg.road.coords, { hints: leg.road.hints, approx: leg.road.approx });
+      for (const p of splitRoad(router, leg.road)) push(p.cat, p.name, p.coords, { hints: p.hints, approx: p.approx });
       continue;
     }
     for (const h of leg.hops) {
@@ -297,7 +361,7 @@ function buildSteps(route) {
       for (const h of run.hints || []) {
         const at = run.start + h.d;
         if (h.d < 20 || run.end - at < 20 || h.text === 'Continue') continue;
-        steps.push({ at, angle: h.angle, cat: 'road', text: h.name ? `${h.text} onto ${h.name}` : h.text, sub });
+        steps.push({ at, angle: h.angle, cat: run.cat, text: h.name ? `${h.text} onto ${h.name}` : h.text, sub });
       }
     }
   });

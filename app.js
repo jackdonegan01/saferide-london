@@ -497,6 +497,10 @@ function renderSummary(route) {
       <div class="mixbar" aria-hidden="true">${bar}</div>
       <p class="sum-safety"><b>${Math.round(route.onRouteShare * 100)}%</b> on mapped cycle routes · <b>${Math.round(route.safeShare * 100)}%</b> protected or traffic-free</p>
       <ul class="mix">${mix}</ul>
+      <div class="elev" id="elev">
+        <div class="elev-head"><span>Elevation</span><span id="elevStats" class="elev-stats">Loading…</span></div>
+        <div class="elev-body"><div class="elev-plot" id="elevPlot"></div><div class="elev-scale" id="elevScale"></div></div>
+      </div>
       <div class="actions">
         <button class="btn btn-primary" id="goBtn" type="button">${ARROW(0, 18)} Start</button>
         <button class="btn btn-ghost" id="previewBtn" type="button">Preview ride</button>
@@ -512,6 +516,81 @@ function renderSummary(route) {
   $('#previewBtn').addEventListener('click', () => startNav(true));
   document.body.classList.add('has-route');
   $('#sheet').classList.add('collapsed');
+  loadElevation(route);
+}
+
+// ---------- Elevation profile ----------
+const ELEVATION_API = 'https://api.open-meteo.com/v1/elevation';
+const elevDotEl = Object.assign(document.createElement('div'), { className: 'elev-dot' });
+const elevDot = new maplibregl.Marker({ element: elevDotEl });
+
+async function loadElevation(route) {
+  elevDot.remove();
+  // Up to 100 evenly spaced samples (the API's per-request limit), ~1 per 60 m.
+  const n = Math.max(20, Math.min(100, Math.round(route.length / 60)));
+  const ds = Array.from({ length: n }, (_, i) => (route.length * i) / (n - 1));
+  const pts = ds.map((d) => pointAt(route, d));
+  try {
+    const res = await fetch(`${ELEVATION_API}?latitude=${pts.map((p) => p[1].toFixed(5)).join(',')}&longitude=${pts.map((p) => p[0].toFixed(5)).join(',')}`);
+    if (!res.ok) throw new Error(`elevation ${res.status}`);
+    const { elevation } = await res.json();
+    if (state.route === route && elevation?.length === n) drawElevation(ds, elevation, pts, route.length);
+  } catch (err) {
+    console.warn(err);
+    if (state.route === route) $('#elev')?.remove();
+  }
+}
+
+function drawElevation(ds, raw, pts, total) {
+  // The terrain model is ~90 m resolution, so smooth out single-sample noise.
+  const ys = raw.map((_, i) => (raw[Math.max(0, i - 1)] + raw[i] + raw[Math.min(raw.length - 1, i + 1)]) / 3);
+  let up = 0, down = 0;
+  for (let i = 1; i < ys.length; i++) {
+    const d = ys[i] - ys[i - 1];
+    if (d > 0) up += d; else down -= d;
+  }
+  const lo = Math.min(...ys), hi = Math.max(...ys);
+  // At least 30 m of vertical range, so a flat ride looks flat.
+  const yMin = Math.floor(lo - 2), yMax = Math.max(Math.ceil(hi + 2), yMin + 30);
+  const W = 300, H = 56;
+  const X = (d) => (d / total) * W, Y = (e) => H - ((e - yMin) / (yMax - yMin)) * H;
+  const line = ys.map((e, i) => `${i ? 'L' : 'M'}${X(ds[i]).toFixed(1)},${Y(e).toFixed(1)}`).join('');
+
+  $('#elevStats').textContent = `↑ ${Math.round(up)} m climb · ↓ ${Math.round(down)} m`;
+  $('#elevScale').innerHTML = `<span>${Math.round(hi)} m</span><span>${Math.round(lo)} m</span>`;
+  const plot = $('#elevPlot');
+  plot.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img"
+      aria-label="Elevation profile: ${Math.round(lo)} to ${Math.round(hi)} metres, ${Math.round(up)} metres of climbing">
+      <line x1="0" x2="${W}" y1="${H}" y2="${H}" class="elev-base" vector-effect="non-scaling-stroke"/>
+      <path d="${line}L${W},${H}L0,${H}Z" class="elev-area"/>
+      <path d="${line}" class="elev-line" vector-effect="non-scaling-stroke"/>
+      <line class="elev-cross" x1="0" x2="0" y1="0" y2="${H}" vector-effect="non-scaling-stroke" visibility="hidden"/>
+    </svg>
+    <div class="elev-tip" hidden><b></b><span></span></div>`;
+
+  const cross = plot.querySelector('.elev-cross');
+  const tip = plot.querySelector('.elev-tip');
+  const show = (e) => {
+    const box = plot.getBoundingClientRect();
+    const f = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width));
+    const i = Math.round(f * (ds.length - 1));
+    const x = X(ds[i]);
+    cross.setAttribute('x1', x); cross.setAttribute('x2', x);
+    cross.setAttribute('visibility', 'visible');
+    tip.hidden = false;
+    tip.querySelector('b').textContent = `${Math.round(ys[i])} m`;
+    tip.querySelector('span').textContent = ` at ${fmtDist(ds[i])}`;
+    const left = (x / W) * box.width;
+    tip.style.left = `${Math.max(0, Math.min(box.width - tip.offsetWidth, left - tip.offsetWidth / 2))}px`;
+    elevDot.setLngLat(pts[i]).addTo(map);
+  };
+  const hide = () => { cross.setAttribute('visibility', 'hidden'); tip.hidden = true; elevDot.remove(); };
+  plot.addEventListener('pointermove', show);
+  plot.addEventListener('pointerdown', show);
+  // On touch the readout stays put after lifting a finger, until the next touch.
+  plot.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') hide(); });
+  plot.addEventListener('pointercancel', hide);
 }
 
 $('#steps').addEventListener('click', (e) => {
@@ -543,6 +622,7 @@ function startNav(simulate) {
   $('#navTop').hidden = false;
   $('#navBottom').hidden = false;
   popup.remove();
+  elevDot.remove();
   renderVoice();
   navigator.wakeLock?.request('screen').then((w) => { nav.wake = w; }).catch(() => {});
   if (simulate) {

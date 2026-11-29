@@ -31,6 +31,7 @@ const ROAD_DETOUR = 1.3;   // streets are rarely straight lines
 const ROAD_FIXED = 40;     // every on-road hop costs a junction or crossing
 const ACCESS_RADIUS = 1500;
 const GRID = 250;
+const EDGE_GRID = 100;
 
 export class SafeRouter {
   constructor(data) {
@@ -77,6 +78,52 @@ export class SafeRouter {
       if (!this.grid.has(k)) this.grid.set(k, []);
       this.grid.get(k).push(i);
     }
+
+    // Network edges by area, for matching on-road geometry to mapped routes.
+    this.edgeGrid = new Map();
+    for (let i = 0; i < E.length; i += 3) {
+      const a = E[i], b = E[i + 1];
+      const [cx0, cx1] = [this.x[a], this.x[b]].map((v) => Math.floor(v / EDGE_GRID)).sort((p, q) => p - q);
+      const [cy0, cy1] = [this.y[a], this.y[b]].map((v) => Math.floor(v / EDGE_GRID)).sort((p, q) => p - q);
+      for (let cx = cx0; cx <= cx1; cx++) {
+        for (let cy = cy0; cy <= cy1; cy++) {
+          const k = cx + ',' + cy;
+          if (!this.edgeGrid.has(k)) this.edgeGrid.set(k, []);
+          this.edgeGrid.get(k).push(a, b, E[i + 2]);
+        }
+      }
+    }
+  }
+
+  /**
+   * The mapped line that the short segment p→q runs along: within `tol`
+   * metres and roughly parallel. Returns a line index, or -1.
+   */
+  lineAlong(p, q, tol = 15) {
+    const [px, py] = proj(...p), [qx, qy] = proj(...q);
+    const mx = (px + qx) / 2, my = (py + qy) / 2;
+    const ux = qx - px, uy = qy - py, ul = Math.hypot(ux, uy);
+    const cx = Math.floor(mx / EDGE_GRID), cy = Math.floor(my / EDGE_GRID);
+    let best = -1, bd = tol;
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) {
+        const cell = this.edgeGrid.get((cx + i) + ',' + (cy + j));
+        if (!cell) continue;
+        for (let k = 0; k < cell.length; k += 3) {
+          const a = cell[k], b = cell[k + 1];
+          const ax = this.x[a], ay = this.y[a], vx = this.x[b] - ax, vy = this.y[b] - ay;
+          const vl2 = vx * vx + vy * vy;
+          const t = vl2 ? Math.max(0, Math.min(1, ((mx - ax) * vx + (my - ay) * vy) / vl2)) : 0;
+          const d = Math.hypot(mx - ax - t * vx, my - ay - t * vy);
+          if (d >= bd) continue;
+          // Within ~30° of parallel, so crossing a route doesn't count as riding it.
+          if (ul > 1 && vl2 && Math.abs(ux * vy - uy * vx) / (ul * Math.sqrt(vl2)) > 0.5) continue;
+          bd = d;
+          best = cell[k + 2];
+        }
+      }
+    }
+    return best;
   }
 
   dist(a, b) {
