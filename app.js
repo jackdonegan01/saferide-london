@@ -155,14 +155,9 @@ async function addOverlays() {
     paint: { 'line-color': t.casing, 'line-width': lineWidth(7, 14) },
   });
   map.addLayer({
-    id: 'route-line', type: 'line', source: 'route', filter: ['!=', ['get', 'c'], 'road'],
+    id: 'route-line', type: 'line', source: 'route',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': ['match', ['get', 'c'], ...Object.entries(CAT_INFO).flatMap(([c, i]) => [c, i.color]), '#888'], 'line-width': lineWidth(4, 9) },
-  });
-  map.addLayer({
-    id: 'route-road', type: 'line', source: 'route', filter: ['==', ['get', 'c'], 'road'],
-    layout: { 'line-cap': 'butt', 'line-join': 'round' },
-    paint: { 'line-color': CAT_INFO.road.color, 'line-width': lineWidth(4, 9), 'line-dasharray': [1.2, 0.8] },
   });
   map.addLayer({
     id: 'route-done', type: 'line', source: 'route-done-src', layout: { 'line-cap': 'round' },
@@ -454,7 +449,7 @@ const KEY_ITEMS = [
 function renderKey() {
   $('#keyList').innerHTML = KEY_ITEMS.map(([c, w]) =>
     `<li><span class="key-line" style="height:${w}px;background:${CAT_INFO[c].color}"></span>${esc(CAT_INFO[c].label)}</li>`).join('') +
-    `<li><span class="key-line" style="height:5px;background:repeating-linear-gradient(90deg,${CAT_INFO.road.color} 0 6px,transparent 6px 9px)"></span>Your route on roads</li>`;
+    `<li><span class="key-line" style="height:5px;background:${CAT_INFO.road.color}"></span>Your route on roads</li>`;
 }
 renderKey();
 $('#keyBtn').addEventListener('click', () => {
@@ -690,8 +685,8 @@ function renderSummary(route) {
   const eta = new Date(Date.now() + route.seconds * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const order = ['protected', 'popup', 'park', 'shared', 'lane', 'road'];
   const cats = order.filter((c) => route.byCat[c] > 1);
-  const bar = cats.map((c) => `<span class="${c === 'road' ? 'swatch road' : ''}" style="width:${(route.byCat[c] / route.length) * 100}%;background:${CAT_INFO[c].color}"></span>`).join('');
-  const mix = cats.map((c) => `<li><span class="swatch ${c === 'road' ? 'road' : ''}" style="background:${CAT_INFO[c].color}"></span>${CAT_INFO[c].short} ${fmtDist(route.byCat[c])}</li>`).join('');
+  const bar = cats.map((c) => `<span style="width:${(route.byCat[c] / route.length) * 100}%;background:${CAT_INFO[c].color}"></span>`).join('');
+  const mix = cats.map((c) => `<li><span class="swatch" style="background:${CAT_INFO[c].color}"></span>${CAT_INFO[c].short} ${fmtDist(route.byCat[c])}</li>`).join('');
   $('#summary').innerHTML = `
     <div class="sum">
       <div class="sum-head"><span class="sum-time">${fmtTime(route.seconds)}</span><span class="sum-meta">${fmtDist(route.length)} · arrive ${eta}</span></div>
@@ -1026,7 +1021,7 @@ function updateNav() {
 
   const run = runAt(route, a);
   const info = CAT_INFO[run.cat];
-  $('#navInfra').innerHTML = `<span class="swatch ${run.cat === 'road' ? 'road' : ''}" style="background:${info.color}"></span>Now: ${esc(run.name ? `${run.name} · ${info.short}` : info.label)}`;
+  $('#navInfra').innerHTML = `<span class="swatch" style="background:${info.color}"></span>Now: ${esc(run.name ? `${run.name} · ${info.short}` : info.label)}`;
   const secs = route.seconds * (remaining / route.length || 0);
   const eta = new Date(Date.now() + secs * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   $('#navTime').textContent = fmtTime(secs);
