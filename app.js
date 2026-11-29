@@ -1,0 +1,743 @@
+import { SafeRouter, MODES } from './router.js';
+import { planRoute, CAT_INFO, fmtDist, fmtTime, pointAt, runAt, haversine, bearing } from './directions.js';
+
+const LONDON_BBOX = [-0.56, 51.26, 0.36, 51.70];
+const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+const PHOTON = 'https://photon.komoot.io';
+const SOURCE_MAP = 'https://www.google.com/maps/d/viewer?mid=1XlpvN9R-Wg7qZHyezO8y-eVlftr4e0WX';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+// ---------- Preferences (per-device conveniences only) ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('saferide.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('saferide.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
+};
+
+// Parks in the source map close at night. Rough London dusk/dawn by month.
+const DAYLIGHT = [[8, 16], [7.3, 17], [6.3, 18], [6.3, 19.7], [5.3, 20.5], [4.8, 21.2], [5, 21], [5.8, 20.3], [6.6, 19.2], [7.3, 18], [7.1, 16.3], [8, 15.9]];
+function parksLikelyClosed(d = new Date()) {
+  const [rise, set] = DAYLIGHT[d.getMonth()];
+  const h = d.getHours() + d.getMinutes() / 60;
+  return h < rise || h > set - 0.5;
+}
+
+const state = {
+  from: { current: true },
+  to: null,
+  mode: store.get('mode', 'balanced'),
+  avoidShared: store.get('avoidShared', false),
+  avoidParks: parksLikelyClosed(),
+  parksAuto: true,
+  route: null,
+  here: null,
+  heading: null,
+  routeSeq: 0,
+};
+
+let router = null;
+const routerReady = fetch('data/network.json').then((r) => r.json()).then((d) => { router = new SafeRouter(d); });
+
+// ---------- Map ----------
+const map = new maplibregl.Map({
+  container: 'map',
+  style: STYLE_URL,
+  center: [-0.118, 51.509],
+  zoom: 12,
+  minZoom: 9,
+  maxBounds: [[-1.3, 51.0], [1.0, 52.0]],
+  attributionControl: false,
+  pitchWithRotate: false,
+});
+map.addControl(new maplibregl.AttributionControl({
+  compact: true,
+  customAttribution: `Cycle routes: <a href="${SOURCE_MAP}" target="_blank" rel="noopener">SafeCycleLDN</a> · Road legs: OSRM, BRouter · Search: Photon`,
+}), 'bottom-left');
+
+const NET_CATS = ['lane', 'park', 'shared', 'popup', 'protected'];
+const NET_LAYERS = NET_CATS.map((c) => 'net-' + c);
+const OPTIONAL_LAYERS = { ltn: ['ltn-fill', 'ltn-line'], planned: ['net-planned'], construction: ['net-construction'] };
+const layerPrefs = store.get('layers', { ltn: true, planned: false, construction: false });
+
+const lineWidth = (lo, hi) => ['interpolate', ['linear'], ['zoom'], 10, lo, 13, (lo + hi) / 2, 17, hi];
+
+map.on('load', async () => {
+  map.resize(); // in case the page was laid out while hidden
+  // Draw above roads, bridges and buildings but under the labels.
+  const styleLayers = map.getStyle().layers;
+  const before = styleLayers[styleLayers.findLastIndex((l) => l.type !== 'symbol') + 1]?.id;
+  const [display, ltn] = await Promise.all([
+    fetch('data/display.json').then((r) => r.json()),
+    fetch('data/ltn.json').then((r) => r.json()),
+  ]);
+  map.addSource('ltn', { type: 'geojson', data: ltn });
+  map.addSource('net', { type: 'geojson', data: display });
+  map.addSource('route', { type: 'geojson', data: empty() });
+  map.addSource('route-done-src', { type: 'geojson', data: empty() });
+
+  map.addLayer({ id: 'ltn-fill', type: 'fill', source: 'ltn', minzoom: 11, paint: { 'fill-color': '#5c6bc0', 'fill-opacity': 0.07 } }, before);
+  map.addLayer({ id: 'ltn-line', type: 'line', source: 'ltn', minzoom: 11, paint: { 'line-color': '#5c6bc0', 'line-opacity': 0.35, 'line-width': 1 } }, before);
+  for (const [id, color, dash] of [['planned', '#c77dd6', [2, 2]], ['construction', '#8a6d3b', [1, 1.5]]]) {
+    map.addLayer({
+      id: 'net-' + id, type: 'line', source: 'net', filter: ['==', ['get', 'c'], id],
+      layout: { 'line-cap': 'butt' },
+      paint: { 'line-color': color, 'line-width': lineWidth(1, 4), 'line-dasharray': dash, 'line-opacity': 0.8 },
+    }, before);
+  }
+  const widths = { lane: [0.8, 2.5], park: [1.2, 4], shared: [1.2, 4], popup: [1.5, 5], protected: [1.8, 6] };
+  // A white edge keeps the routes readable over the colourful base map.
+  map.addLayer({
+    id: 'net-casing', type: 'line', source: 'net', minzoom: 12,
+    filter: ['in', ['get', 'c'], ['literal', NET_CATS]],
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#ffffff', 'line-width': lineWidth(2, 9), 'line-opacity': 0.85 },
+  }, before);
+  for (const c of NET_CATS) {
+    map.addLayer({
+      id: 'net-' + c, type: 'line', source: 'net', filter: ['==', ['get', 'c'], c],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': CAT_INFO[c].color, 'line-width': lineWidth(...widths[c]), 'line-opacity': 0.9 },
+    }, before);
+  }
+
+  map.addLayer({
+    id: 'route-casing', type: 'line', source: 'route',
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#ffffff', 'line-width': lineWidth(7, 14) },
+  });
+  map.addLayer({
+    id: 'route-line', type: 'line', source: 'route', filter: ['!=', ['get', 'c'], 'road'],
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': ['match', ['get', 'c'], ...Object.entries(CAT_INFO).flatMap(([c, i]) => [c, i.color]), '#333'], 'line-width': lineWidth(4, 9) },
+  });
+  map.addLayer({
+    id: 'route-road', type: 'line', source: 'route', filter: ['==', ['get', 'c'], 'road'],
+    layout: { 'line-cap': 'butt', 'line-join': 'round' },
+    paint: { 'line-color': CAT_INFO.road.color, 'line-width': lineWidth(4, 9), 'line-dasharray': [1.2, 0.8] },
+  });
+  map.addLayer({
+    id: 'route-done', type: 'line', source: 'route-done-src', layout: { 'line-cap': 'round' },
+    paint: { 'line-color': '#d5dae3', 'line-width': lineWidth(5, 11) },
+  });
+
+  applyLayerPrefs();
+  map.on('click', onMapClick);
+  for (const id of NET_LAYERS) {
+    map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
+  }
+  if (state.route) drawRoute(state.route);
+});
+
+function empty() { return { type: 'FeatureCollection', features: [] }; }
+
+function applyLayerPrefs() {
+  for (const [k, ids] of Object.entries(OPTIONAL_LAYERS)) {
+    for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', layerPrefs[k] ? 'visible' : 'none');
+  }
+  document.querySelectorAll('#keyPanel input[data-layer]').forEach((el) => { el.checked = !!layerPrefs[el.dataset.layer]; });
+}
+
+function dimNetwork(dim) {
+  for (const id of NET_LAYERS) if (map.getLayer(id)) map.setPaintProperty(id, 'line-opacity', dim ? 0.35 : 0.9);
+  if (map.getLayer('net-casing')) map.setPaintProperty('net-casing', 'line-opacity', dim ? 0.3 : 0.85);
+}
+
+// ---------- Markers ----------
+const startEl = Object.assign(document.createElement('div'), { className: 'pin-start' });
+const endEl = document.createElement('div');
+endEl.className = 'pin-end';
+endEl.innerHTML = '<svg viewBox="0 0 28 36" width="28" height="36"><path d="M14 35s12-11.5 12-21A12 12 0 0 0 2 14c0 9.5 12 21 12 21Z" fill="#e0525a" stroke="#fff" stroke-width="2"/><circle cx="14" cy="14" r="4.5" fill="#fff"/></svg>';
+const startMarker = new maplibregl.Marker({ element: startEl, draggable: true });
+const endMarker = new maplibregl.Marker({ element: endEl, draggable: true, anchor: 'bottom' });
+startMarker.on('dragend', () => setPlace('from', pinPlace(startMarker.getLngLat())));
+endMarker.on('dragend', () => setPlace('to', pinPlace(endMarker.getLngLat())));
+
+const locEl = document.createElement('div');
+locEl.className = 'loc-dot';
+locEl.innerHTML = '<div class="cone" hidden></div>';
+const locMarker = new maplibregl.Marker({ element: locEl, rotationAlignment: 'map' });
+
+function pinPlace(ll) {
+  const place = { lonlat: [ll.lng, ll.lat], label: 'Dropped pin' };
+  reverseGeocode(place);
+  return place;
+}
+
+// ---------- Places & search ----------
+const inputs = { from: $('#fromInput'), to: $('#toInput') };
+let activeField = null;
+let suggestions = [];
+let selIdx = -1;
+
+function renderField(which) {
+  const p = state[which], el = inputs[which];
+  if (document.activeElement === el) return;
+  el.value = p ? (p.current ? 'Your location' : p.label) : '';
+  el.classList.toggle('is-current', !!p?.current);
+}
+
+function setPlace(which, place) {
+  state[which] = place;
+  renderField(which);
+  const marker = which === 'from' ? startMarker : endMarker;
+  if (place && !place.current) marker.setLngLat(place.lonlat).addTo(map);
+  else marker.remove();
+  requestRoute();
+}
+
+async function reverseGeocode(place) {
+  try {
+    const r = await fetch(`${PHOTON}/reverse?lon=${place.lonlat[0]}&lat=${place.lonlat[1]}&lang=en`);
+    const f = (await r.json()).features?.[0];
+    if (f) {
+      place.label = describe(f.properties).main;
+      for (const w of ['from', 'to']) if (state[w] === place) renderField(w);
+    }
+  } catch { /* keep "Dropped pin" */ }
+}
+
+function describe(p) {
+  const street = [p.housenumber, p.street].filter(Boolean).join(' ');
+  const main = p.name || street || p.district || p.city || 'Unnamed place';
+  const sub = [p.name ? street : null, p.district || p.locality, p.postcode].filter(Boolean).join(', ');
+  return { main, sub };
+}
+
+async function geocode(q) {
+  const c = map.getCenter();
+  const url = `${PHOTON}/api/?q=${encodeURIComponent(q)}&limit=6&lang=en&lat=${c.lat}&lon=${c.lng}&bbox=${LONDON_BBOX.join(',')}`;
+  const res = await fetch(url);
+  const data = await res.json();
+  return data.features.map((f) => ({ lonlat: f.geometry.coordinates, ...describe(f.properties) }));
+}
+
+const PIN_SVG = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="9" r="2.5" fill="currentColor"/></svg>';
+const LOC_SVG = '<svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="4" fill="#1a73e8"/><circle cx="12" cy="12" r="8" fill="none" stroke="#1a73e8" stroke-width="2"/></svg>';
+
+function showSuggestions(list) {
+  suggestions = list;
+  selIdx = -1;
+  const ul = $('#suggest');
+  if (!list.length) { ul.hidden = true; return; }
+  ul.innerHTML = list.map((s, i) => s.empty
+    ? `<li class="s-empty">${esc(s.main)}</li>`
+    : `<li role="option" data-i="${i}" aria-selected="false"><span class="s-icon">${s.current ? LOC_SVG : PIN_SVG}</span><span><div class="s-main">${esc(s.main)}</div>${s.sub ? `<div class="s-sub">${esc(s.sub)}</div>` : ''}</span></li>`).join('');
+  ul.hidden = false;
+}
+
+function pick(i) {
+  const s = suggestions[i];
+  if (!s || s.empty) return;
+  const which = activeField;
+  $('#suggest').hidden = true;
+  inputs[which].blur();
+  setPlace(which, s.current ? { current: true } : { lonlat: s.lonlat, label: s.main });
+  if (!s.current) map.easeTo({ center: s.lonlat, zoom: Math.max(map.getZoom(), 13) });
+}
+
+let searchTimer, searchSeq = 0;
+for (const which of ['from', 'to']) {
+  const el = inputs[which];
+  el.addEventListener('focus', () => {
+    activeField = which;
+    if (state[which]?.current) { el.value = ''; el.classList.remove('is-current'); }
+    el.select();
+    if (which === 'from' && !el.value) showSuggestions([{ current: true, main: 'Your location' }]);
+  });
+  el.addEventListener('blur', () => setTimeout(() => {
+    if (document.activeElement !== el) { $('#suggest').hidden = true; renderField(which); }
+  }, 150));
+  el.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    const q = el.value.trim();
+    if (q.length < 2) { showSuggestions(which === 'from' ? [{ current: true, main: 'Your location' }] : []); return; }
+    searchTimer = setTimeout(async () => {
+      const seq = ++searchSeq;
+      try {
+        const res = await geocode(q);
+        if (seq !== searchSeq || document.activeElement !== el) return;
+        const extra = which === 'from' ? [{ current: true, main: 'Your location' }] : [];
+        showSuggestions(res.length ? [...extra, ...res] : [...extra, { empty: true, main: 'No places found in London' }]);
+      } catch {
+        showSuggestions([{ empty: true, main: 'Search is unavailable right now' }]);
+      }
+    }, 220);
+  });
+  el.addEventListener('keydown', (e) => {
+    const items = [...document.querySelectorAll('#suggest li[data-i]')];
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!items.length) return;
+      selIdx = (selIdx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items.forEach((li, k) => li.setAttribute('aria-selected', String(k === selIdx)));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const li = items[Math.max(0, selIdx)];
+      if (li) pick(+li.dataset.i);
+    } else if (e.key === 'Escape') {
+      el.blur();
+    }
+  });
+}
+$('#suggest').addEventListener('mousedown', (e) => {
+  const li = e.target.closest('li[data-i]');
+  if (li) { e.preventDefault(); pick(+li.dataset.i); }
+});
+
+$('#swapBtn').addEventListener('click', () => {
+  const { from, to } = state;
+  state.from = to; state.to = from;
+  for (const [w, m] of [['from', startMarker], ['to', endMarker]]) {
+    renderField(w);
+    if (state[w] && !state[w].current) m.setLngLat(state[w].lonlat).addTo(map); else m.remove();
+  }
+  requestRoute();
+});
+
+// ---------- Preferences UI ----------
+function renderPrefs() {
+  document.querySelectorAll('.modes button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === state.mode)));
+  $('#avoidParks').checked = state.avoidParks;
+  $('#avoidShared').checked = state.avoidShared;
+  $('#prefHint').textContent = state.parksAuto && state.avoidParks
+    ? 'Parks close around dusk, so park routes are avoided right now.'
+    : '';
+}
+document.querySelectorAll('.modes button').forEach((b) => b.addEventListener('click', () => {
+  state.mode = b.dataset.mode; store.set('mode', state.mode); renderPrefs(); requestRoute();
+}));
+$('#avoidParks').addEventListener('change', (e) => { state.avoidParks = e.target.checked; state.parksAuto = false; renderPrefs(); requestRoute(); });
+$('#avoidShared').addEventListener('change', (e) => { state.avoidShared = e.target.checked; store.set('avoidShared', state.avoidShared); renderPrefs(); requestRoute(); });
+
+// ---------- Key panel ----------
+const KEY_ITEMS = [
+  ['protected', 6], ['popup', 5], ['shared', 4], ['park', 4], ['lane', 2.5],
+];
+$('#keyList').innerHTML = KEY_ITEMS.map(([c, w]) =>
+  `<li><span class="key-line" style="height:${w}px;background:${CAT_INFO[c].color}"></span>${esc(CAT_INFO[c].label)}</li>`).join('') +
+  `<li><span class="key-line" style="height:5px;background:repeating-linear-gradient(90deg,${CAT_INFO.road.color} 0 6px,transparent 6px 9px)"></span>Your route on roads</li>`;
+$('#keyBtn').addEventListener('click', () => {
+  const p = $('#keyPanel');
+  p.hidden = !p.hidden;
+  $('#keyBtn').setAttribute('aria-expanded', String(!p.hidden));
+  $('#keyBtn').classList.toggle('is-active', !p.hidden);
+});
+document.querySelectorAll('#keyPanel input[data-layer]').forEach((el) => el.addEventListener('change', () => {
+  layerPrefs[el.dataset.layer] = el.checked; store.set('layers', layerPrefs); applyLayerPrefs();
+}));
+
+// ---------- Map click: info + set start/end ----------
+const popup = new maplibregl.Popup({ closeButton: false, maxWidth: '280px', offset: 8 });
+function onMapClick(e) {
+  if (document.body.classList.contains('navigating')) return;
+  const { x, y } = e.point;
+  const feats = map.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], { layers: [...NET_LAYERS, 'net-planned', 'net-construction'].filter((id) => map.getLayer(id)) });
+  const f = feats[feats.length - 1];
+  let html = '';
+  if (f) {
+    const c = f.properties.c;
+    const label = CAT_INFO[c]?.label || (c === 'planned' ? 'Planned / in consultation' : 'Under construction');
+    const color = CAT_INFO[c]?.color || (c === 'planned' ? '#c77dd6' : '#8a6d3b');
+    html += `<div class="pop-title">${esc(f.properties.n || label)}</div>`;
+    html += `<div class="pop-cat"><span class="swatch" style="background:${color}"></span>${esc(label)}</div>`;
+    if (f.properties.d) html += `<div class="pop-desc">${esc(f.properties.d)}</div>`;
+  }
+  html += '<div class="pop-actions"><button data-act="from">Start here</button><button data-act="to">Go here</button></div>';
+  popup.setLngLat(e.lngLat).setHTML(html).addTo(map);
+  popup.getElement().querySelectorAll('button[data-act]').forEach((b) => b.addEventListener('click', () => {
+    popup.remove();
+    const place = { lonlat: [e.lngLat.lng, e.lngLat.lat], label: f?.properties.n || 'Dropped pin' };
+    if (!f?.properties.n) reverseGeocode(place);
+    setPlace(b.dataset.act, place);
+  }));
+}
+
+// ---------- Location ----------
+let watchId = null;
+let locateWaiters = [];
+
+function startWatching() {
+  if (watchId !== null || !navigator.geolocation) return;
+  watchId = navigator.geolocation.watchPosition((pos) => {
+    const { longitude, latitude, heading, speed, accuracy } = pos.coords;
+    onPosition([longitude, latitude], speed > 0.8 && Number.isFinite(heading) ? heading : null, accuracy);
+    locateWaiters.forEach((w) => w.resolve(state.here)); locateWaiters = [];
+  }, (err) => {
+    locateWaiters.forEach((w) => w.reject(err)); locateWaiters = [];
+    if (err.code === err.PERMISSION_DENIED) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+  }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+}
+
+function locate() {
+  if (state.here) return Promise.resolve(state.here);
+  if (!navigator.geolocation) return Promise.reject(new Error('unsupported'));
+  return new Promise((resolve, reject) => { locateWaiters.push({ resolve, reject }); startWatching(); });
+}
+
+function showHere() {
+  locMarker.setLngLat(state.here).addTo(map);
+  const cone = locEl.querySelector('.cone');
+  cone.hidden = state.heading === null;
+  if (state.heading !== null) cone.style.transform = `rotate(${state.heading}deg)`;
+}
+
+$('#locateBtn').addEventListener('click', async () => {
+  if (nav.active) { nav.follow = true; $('#recenterBtn').hidden = true; followCamera(); return; }
+  try {
+    const here = await locate();
+    map.flyTo({ center: here, zoom: Math.max(map.getZoom(), 15) });
+  } catch {
+    toast('Couldn’t get your location. Check location permission for this site.');
+  }
+});
+
+if (navigator.permissions?.query) {
+  navigator.permissions.query({ name: 'geolocation' }).then((p) => { if (p.state === 'granted') startWatching(); }).catch(() => {});
+}
+
+// ---------- Routing ----------
+function inLondon([lon, lat]) {
+  return lon > LONDON_BBOX[0] - 0.1 && lon < LONDON_BBOX[2] + 0.1 && lat > LONDON_BBOX[1] - 0.05 && lat < LONDON_BBOX[3] + 0.05;
+}
+
+async function requestRoute({ keepView = false } = {}) {
+  const seq = ++state.routeSeq;
+  if (!state.from || !state.to) { clearRoute(); return; }
+  showSheet(`<div class="sum-msg"><span class="spinner"></span>Finding the safest way…</div>`);
+  let from = state.from.current ? null : state.from.lonlat;
+  const to = state.to.current ? state.here : state.to.lonlat;
+  try {
+    if (!from) from = await locate();
+  } catch {
+    if (seq !== state.routeSeq) return;
+    showSheet('<div class="sum-msg">Your location isn’t available. Type a start point instead, or allow location access.</div>');
+    return;
+  }
+  if (!to) return;
+  if (!inLondon(from) || !inLondon(to)) {
+    showSheet('<div class="sum-msg">Both ends need to be in Greater London — that’s where the route data covers.</div>');
+    return;
+  }
+  await routerReady;
+  const opts = { ...MODES[state.mode], avoidParks: state.avoidParks, avoidShared: state.avoidShared };
+  const route = await planRoute(router, from, to, opts);
+  if (seq !== state.routeSeq) return;
+  if (!route) {
+    showSheet('<div class="sum-msg">No route found between those points.</div>');
+    return;
+  }
+  state.route = route;
+  if (!nav.active) writeUrl();
+  drawRoute(route);
+  renderSummary(route);
+  if (!keepView) fitRoute(route);
+  return route;
+}
+
+function clearRoute() {
+  state.route = null;
+  if (map.getSource('route')) map.getSource('route').setData(empty());
+  dimNetwork(false);
+  $('#sheet').hidden = true;
+  document.body.classList.remove('has-route');
+}
+
+function drawRoute(route) {
+  const src = map.getSource('route');
+  if (!src) return;
+  src.setData({
+    type: 'FeatureCollection',
+    features: route.runs.map((r) => ({ type: 'Feature', properties: { c: r.cat }, geometry: { type: 'LineString', coordinates: r.coords } })),
+  });
+  map.getSource('route-done-src')?.setData(empty());
+  dimNetwork(true);
+}
+
+function fitRoute(route) {
+  const b = new maplibregl.LngLatBounds(route.coords[0], route.coords[0]);
+  for (const c of route.coords) b.extend(c);
+  const wide = window.innerWidth > 760;
+  const pad = wide
+    ? { top: 60, bottom: 60, left: 420, right: 80 }
+    : { top: $('#planner').offsetHeight + 30, bottom: Math.min(window.innerHeight * 0.52, $('#sheet').offsetHeight) + 30, left: 30, right: 60 };
+  map.fitBounds(b, { padding: pad, maxZoom: 16, duration: 700 });
+}
+
+function showSheet(html) {
+  const sheet = $('#sheet');
+  sheet.hidden = false;
+  $('#summary').innerHTML = html;
+  $('#steps').innerHTML = '';
+}
+
+const ARROW = (angle, size = 20) => {
+  if (Math.abs(angle) >= 170) {
+    return `<svg viewBox="0 0 24 24" width="${size}" height="${size}"><path d="M9 20V9a4 4 0 0 1 8 0v4m0 0-3-3m3 3 3-3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+  const a = Math.max(-135, Math.min(135, angle));
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" style="transform:rotate(${a}deg)"><path d="M12 20V5m0 0-6 6m6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+};
+const FLAG = (size = 20) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}"><path d="M5 21V4m0 0h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const stepColor = (cat) => (cat === 'arrive' ? '#14213d' : CAT_INFO[cat].color);
+
+function renderSummary(route) {
+  const eta = new Date(Date.now() + route.seconds * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const order = ['protected', 'popup', 'park', 'shared', 'lane', 'road'];
+  const cats = order.filter((c) => route.byCat[c] > 1);
+  const bar = cats.map((c) => `<span class="${c === 'road' ? 'swatch road' : ''}" style="width:${(route.byCat[c] / route.length) * 100}%;background:${CAT_INFO[c].color}"></span>`).join('');
+  const mix = cats.map((c) => `<li><span class="swatch ${c === 'road' ? 'road' : ''}" style="background:${CAT_INFO[c].color}"></span>${CAT_INFO[c].short} ${fmtDist(route.byCat[c])}</li>`).join('');
+  $('#summary').innerHTML = `
+    <div class="sum">
+      <div class="sum-head"><span class="sum-time">${fmtTime(route.seconds)}</span><span class="sum-meta">${fmtDist(route.length)} · arrive ${eta}</span></div>
+      <div class="mixbar" aria-hidden="true">${bar}</div>
+      <p class="sum-safety"><b>${Math.round(route.onRouteShare * 100)}%</b> on mapped cycle routes · <b>${Math.round(route.safeShare * 100)}%</b> protected or traffic-free</p>
+      <ul class="mix">${mix}</ul>
+      <div class="actions">
+        <button class="btn btn-primary" id="goBtn" type="button">${ARROW(0, 18)} Start</button>
+        <button class="btn btn-ghost" id="previewBtn" type="button">Preview ride</button>
+      </div>
+    </div>`;
+  $('#steps').innerHTML = route.steps.map((s, i) => `
+    <li data-i="${i}">
+      <span class="st-icon" style="background:${stepColor(s.cat)}">${s.cat === 'arrive' ? FLAG(18) : ARROW(s.angle, 18)}</span>
+      <span><div class="st-text">${esc(s.text)}</div>${s.sub ? `<div class="st-sub">${esc(s.sub)}</div>` : ''}</span>
+      <span class="st-dist">${s.length ? fmtDist(s.length) : ''}</span>
+    </li>`).join('');
+  $('#goBtn').addEventListener('click', () => startNav(false));
+  $('#previewBtn').addEventListener('click', () => startNav(true));
+  document.body.classList.add('has-route');
+  $('#sheet').classList.add('collapsed');
+}
+
+$('#steps').addEventListener('click', (e) => {
+  const li = e.target.closest('li[data-i]');
+  if (!li || !state.route) return;
+  const s = state.route.steps[+li.dataset.i];
+  map.flyTo({ center: pointAt(state.route, s.at), zoom: 17 });
+});
+$('#sheetHandle').addEventListener('click', () => $('#sheet').classList.toggle('collapsed'));
+// Phones: keep the map buttons sitting just above the bottom sheet.
+new ResizeObserver(() => {
+  const h = $('#sheet').hidden || window.innerWidth > 760 ? 0 : $('#sheet').offsetHeight;
+  document.body.style.setProperty('--sheet-h', h + 'px');
+}).observe($('#sheet'));
+
+// ---------- Navigation ----------
+const nav = {
+  active: false, sim: null, along: 0, off: 0, follow: true, voice: store.get('voice', true),
+  spoken: new Set(), wake: null, rerouting: false, lastReroute: 0,
+};
+
+function startNav(simulate) {
+  if (!state.route) return;
+  if (!simulate && !state.from.current) {
+    toast('Navigation follows your live location — set the start to “Your location” for turn-by-turn.');
+  }
+  Object.assign(nav, { active: true, along: 0, off: 0, follow: true, spoken: new Set() });
+  document.body.classList.add('navigating');
+  $('#navTop').hidden = false;
+  $('#navBottom').hidden = false;
+  popup.remove();
+  renderVoice();
+  navigator.wakeLock?.request('screen').then((w) => { nav.wake = w; }).catch(() => {});
+  if (simulate) {
+    let d = 0;
+    nav.sim = setInterval(() => {
+      d = Math.min(state.route.length, d + 18);
+      const p = pointAt(state.route, d);
+      onPosition(p, bearing(pointAt(state.route, d - 10), pointAt(state.route, d + 10)), 5);
+    }, 600);
+  } else {
+    startWatching();
+    if (state.here) onPosition(state.here, state.heading, 10);
+  }
+  updateNav();
+}
+
+function endNav() {
+  nav.active = false;
+  clearInterval(nav.sim); nav.sim = null;
+  nav.wake?.release?.(); nav.wake = null;
+  speechSynthesis?.cancel?.();
+  document.body.classList.remove('navigating');
+  $('#navTop').hidden = true;
+  $('#navBottom').hidden = true;
+  $('#recenterBtn').hidden = true;
+  map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
+  if (state.route) { drawRoute(state.route); fitRoute(state.route); }
+}
+$('#endBtn').addEventListener('click', endNav);
+
+function renderVoice() {
+  $('#voiceBtn').innerHTML = nav.voice
+    ? '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 9v6h4l5 4V5L8 9H4Zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4Z" fill="currentColor"/></svg>'
+    : '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor"/><path d="m16 9 5 6m0-6-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  $('#voiceBtn').setAttribute('aria-pressed', String(nav.voice));
+}
+$('#voiceBtn').addEventListener('click', () => { nav.voice = !nav.voice; store.set('voice', nav.voice); renderVoice(); if (!nav.voice) speechSynthesis?.cancel?.(); });
+
+map.on('dragstart', () => {
+  if (nav.active) { nav.follow = false; $('#recenterBtn').hidden = false; }
+});
+$('#recenterBtn').addEventListener('click', () => { nav.follow = true; $('#recenterBtn').hidden = true; followCamera(); });
+
+function onPosition(lonlat, heading, accuracy) {
+  state.here = lonlat;
+  if (heading !== null && heading !== undefined) state.heading = heading;
+  showHere();
+  if (!nav.active || !state.route) return;
+
+  const snap = snapToRoute(state.route, lonlat, nav.along);
+  const trusted = (accuracy ?? 0) < 60;
+  if (snap.dist > 40 && trusted) {
+    nav.off++;
+    if (nav.off >= 3 && !nav.sim) reroute(lonlat);
+  } else {
+    nav.off = 0;
+    nav.along = snap.along;
+  }
+  updateNav();
+  if (nav.follow) followCamera();
+}
+
+function snapToRoute(route, p, prevAlong) {
+  const { coords, along } = route;
+  const kx = 111320 * Math.cos(p[1] * Math.PI / 180), ky = 110540;
+  let best = { dist: Infinity, along: prevAlong, score: Infinity };
+  for (let i = 0; i < coords.length - 1; i++) {
+    const ax = (coords[i][0] - p[0]) * kx, ay = (coords[i][1] - p[1]) * ky;
+    const bx = (coords[i + 1][0] - p[0]) * kx, by = (coords[i + 1][1] - p[1]) * ky;
+    const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+    const t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
+    const d = Math.hypot(ax + t * dx, ay + t * dy);
+    const a = along[i] + t * (along[i + 1] - along[i]);
+    // Prefer moving forward where the route passes the same spot twice.
+    const score = d + (a < prevAlong - 30 ? 25 : 0);
+    if (score < best.score) best = { dist: d, along: a, score };
+  }
+  return best;
+}
+
+async function reroute(lonlat) {
+  if (nav.rerouting || Date.now() - nav.lastReroute < 15000) return;
+  nav.rerouting = true;
+  nav.lastReroute = Date.now();
+  $('#navSub').textContent = 'Off route — finding a new way…';
+  speak('Rerouting');
+  const keepFrom = state.from;
+  state.from = { lonlat, label: 'Your location' };
+  try {
+    const route = await requestRoute({ keepView: true });
+    if (route) Object.assign(nav, { along: 0, off: 0, spoken: new Set() });
+  } finally {
+    state.from = keepFrom;
+    renderField('from');
+    nav.rerouting = false;
+  }
+}
+
+function followCamera() {
+  if (!state.here || !state.route) return;
+  const ahead = pointAt(state.route, nav.along + 15);
+  const hdg = state.heading ?? bearing(state.here, ahead);
+  map.easeTo({
+    center: state.here, bearing: hdg, pitch: 50, zoom: 17,
+    duration: nav.sim ? 600 : 900, easing: (t) => t,
+    padding: { top: 140, bottom: 160, left: 0, right: 0 },
+  });
+}
+
+function updateNav() {
+  const route = state.route;
+  if (!route) return;
+  const a = nav.along;
+  const next = route.steps.find((s) => s.at > a + 5) || route.steps[route.steps.length - 1];
+  const toNext = Math.max(0, next.at - a);
+  const remaining = Math.max(0, route.length - a);
+
+  $('#navIcon').innerHTML = next.cat === 'arrive' ? FLAG(44) : ARROW(next.angle, 44);
+  $('#navDist').textContent = fmtDist(toNext);
+  $('#navInstr').textContent = next.text;
+  if (!nav.rerouting) $('#navSub').textContent = next.sub;
+
+  const run = runAt(route, a);
+  const info = CAT_INFO[run.cat];
+  $('#navInfra').innerHTML = `<span class="swatch ${run.cat === 'road' ? 'road' : ''}" style="background:${info.color}"></span>Now: ${esc(run.name ? `${run.name} · ${info.short}` : info.label)}`;
+  const secs = route.seconds * (remaining / route.length || 0);
+  const eta = new Date(Date.now() + secs * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  $('#navTime').textContent = fmtTime(secs);
+  $('#navMeta').textContent = `${fmtDist(remaining)} · arrive ${eta}`;
+
+  // Grey out the part already ridden.
+  const done = [];
+  for (let i = 0; i < route.along.length && route.along[i] < a; i++) done.push(route.coords[i]);
+  done.push(pointAt(route, a));
+  map.getSource('route-done-src')?.setData(done.length > 1
+    ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: done } }
+    : empty());
+
+  const idx = route.steps.indexOf(next);
+  if (next.cat === 'arrive' && remaining < 25) {
+    if (!nav.spoken.has('arrive')) { nav.spoken.add('arrive'); speak('You have arrived'); }
+    $('#navDist').textContent = 'Arrived';
+    if (nav.sim) { clearInterval(nav.sim); nav.sim = null; }
+    return;
+  }
+  if (toNext < 150 && toNext > 40 && !nav.spoken.has(idx + 'far')) {
+    nav.spoken.add(idx + 'far');
+    speak(`In ${fmtDist(toNext).replace(' m', ' metres')}, ${next.text}`);
+  } else if (toNext <= 40 && !nav.spoken.has(idx + 'now')) {
+    nav.spoken.add(idx + 'far'); nav.spoken.add(idx + 'now');
+    speak(next.text);
+  }
+}
+
+function speak(text) {
+  if (!nav.voice || !window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(text.replace(/\bC(\d+)/g, 'C $1').replace(/\bCS(\d+)/g, 'C S $1'));
+  u.lang = 'en-GB';
+  speechSynthesis.speak(u);
+}
+
+// ---------- Shareable links: ?from=lon,lat&fromName=…&to=lon,lat&toName=… ----------
+function readUrl() {
+  const q = new URLSearchParams(location.search);
+  for (const w of ['from', 'to']) {
+    const ll = (q.get(w) || '').split(',').map(Number);
+    if (ll.length === 2 && ll.every(Number.isFinite)) {
+      state[w] = { lonlat: ll, label: q.get(w + 'Name') || 'Dropped pin' };
+      (w === 'from' ? startMarker : endMarker).setLngLat(ll).addTo(map);
+    }
+  }
+}
+
+function writeUrl() {
+  const q = new URLSearchParams();
+  for (const w of ['from', 'to']) {
+    const p = state[w];
+    if (!p || p.current) continue;
+    q.set(w, p.lonlat.map((v) => v.toFixed(5)).join(','));
+    q.set(w + 'Name', p.label);
+  }
+  history.replaceState(null, '', q.toString() ? '?' + q : location.pathname);
+}
+
+// ---------- Misc ----------
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 4500);
+}
+
+readUrl();
+applyLayerPrefs();
+renderField('from');
+renderField('to');
+renderPrefs();
+if (state.to) requestRoute();
+else if (window.innerWidth > 760) inputs.to.focus({ preventScroll: true });

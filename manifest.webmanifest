@@ -1,0 +1,10 @@
+{
+  "name": "SafeRide London",
+  "short_name": "SafeRide",
+  "description": "Cycle navigation for London that sticks to protected and low-traffic routes.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0B57A4",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

@@ -1,0 +1,329 @@
+// Turns a router result into a drawable, navigable route: fetches real
+// on-road geometry for road legs, re-plans if a road hop turns out much longer
+// than it looked, then builds runs (stretches of one kind of infrastructure)
+// and turn-by-turn steps.
+
+export const CAT_INFO = {
+  protected: { label: 'Protected cycle track', short: 'Protected', color: '#0B57A4', speed: 4.4, safe: true },
+  popup:     { label: 'Temporary protected lane', short: 'Pop-up lane', color: '#2A9BE0', speed: 4.4, safe: true },
+  park:      { label: 'Park route · closed at night', short: 'Park', color: '#2E8B57', speed: 3.8, safe: true },
+  shared:    { label: 'Shared path · watch for pedestrians', short: 'Shared path', color: '#E8700E', speed: 3.3, safe: true },
+  lane:      { label: 'Painted cycle lane', short: 'Painted lane', color: '#7B8FC9', speed: 4.4, safe: false },
+  road:      { label: 'On-road, no cycle route', short: 'Road', color: '#E0525A', speed: 4.2, safe: false },
+};
+
+const OSRM = 'https://routing.openstreetmap.de/routed-bike/route/v1/driving';
+const BROUTER = 'https://brouter.de/brouter';
+const roadCache = new Map();
+
+export function haversine(a, b) {
+  const R = 6371008, r = Math.PI / 180;
+  const dLat = (b[1] - a[1]) * r, dLon = (b[0] - a[0]) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+export function bearing(a, b) {
+  const r = Math.PI / 180;
+  const y = Math.sin((b[0] - a[0]) * r) * Math.cos(b[1] * r);
+  const x = Math.cos(a[1] * r) * Math.sin(b[1] * r) - Math.sin(a[1] * r) * Math.cos(b[1] * r) * Math.cos((b[0] - a[0]) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+
+const MODIFIER_ANGLE = {
+  straight: 0, 'slight left': -40, left: -90, 'sharp left': -145,
+  'slight right': 40, right: 90, 'sharp right': 145, uturn: 180,
+};
+
+// The public routers rate-limit bursts, so keep at most two requests in flight
+// and retry once after a pause.
+let inFlight = 0;
+const waiting = [];
+async function politeFetch(url) {
+  if (inFlight >= 2) await new Promise((r) => waiting.push(r));
+  inFlight++;
+  try {
+    let res = await fetch(url);
+    if (res.status === 429 || res.status === 403) {
+      await new Promise((r) => setTimeout(r, 1200));
+      res = await fetch(url);
+    }
+    return res;
+  } finally {
+    inFlight--;
+    waiting.shift()?.();
+  }
+}
+
+async function osrmLeg(from, to) {
+  const res = await politeFetch(`${OSRM}/${from[0]},${from[1]};${to[0]},${to[1]}?overview=full&geometries=geojson&steps=true`);
+  if (!res.ok) throw new Error(`OSRM ${res.status}`);
+  const route = (await res.json()).routes?.[0];
+  if (!route) throw new Error('OSRM: no route');
+  const coords = route.geometry.coordinates;
+  const lead = haversine(from, coords[0]);
+  const hints = [];
+  let d = lead;
+  for (const s of route.legs[0].steps) {
+    const { type, modifier = 'straight', exit } = s.maneuver;
+    const angle = MODIFIER_ANGLE[modifier] ?? 0;
+    const skip = type === 'depart' || type === 'arrive' ||
+      ((type === 'new name' || type === 'continue') && Math.abs(angle) < 30);
+    if (!skip) {
+      const text = type === 'roundabout' || type === 'rotary'
+        ? `At the roundabout, take exit ${exit ?? 1}`
+        : turnWords(angle);
+      hints.push({ d, angle, text, name: s.name });
+    }
+    d += s.distance;
+  }
+  return { coords: [from, ...coords, to], length: lead + route.distance + haversine(coords[coords.length - 1], to), hints };
+}
+
+async function brouterLeg(from, to) {
+  const res = await politeFetch(`${BROUTER}?lonlats=${from[0]},${from[1]}|${to[0]},${to[1]}` +
+    '&profile=safety&alternativeidx=0&format=geojson&timode=3');
+  if (!res.ok) throw new Error(`BRouter ${res.status}`);
+  const f = (await res.json()).features[0];
+  const coords = [from, ...f.geometry.coordinates.map((c) => [c[0], c[1]]), to];
+  const cum = [0];
+  for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + haversine(coords[i - 1], coords[i]));
+  const hints = (f.properties.voicehints || [])
+    .filter(([, cmd]) => cmd !== 1)
+    .map(([i, cmd, exit, , angle]) => ({
+      d: cum[Math.min(i + 1, cum.length - 1)], angle,
+      text: cmd === 14 || cmd === 15 ? `At the roundabout, take exit ${exit}` : turnWords(angle),
+    }));
+  return { coords, length: cum[cum.length - 1], hints };
+}
+
+/** On-road geometry between two points: OSRM bike, then BRouter, then a straight line. */
+export async function fetchRoad(from, to) {
+  const key = [...from, ...to].map((v) => v.toFixed(5)).join(',');
+  if (roadCache.has(key)) return roadCache.get(key);
+  const straight = haversine(from, to);
+  let result;
+  if (straight < 40) {
+    result = { coords: [from, to], length: straight, hints: [] };
+  } else {
+    for (const leg of [osrmLeg, brouterLeg]) {
+      try { result = await leg(from, to); break; } catch (err) { console.warn(err.message); }
+    }
+    result ??= { coords: [from, to], length: straight * 1.3, hints: [], approx: true };
+  }
+  roadCache.set(key, result);
+  return result;
+}
+
+function groupLegs(hops) {
+  const legs = [];
+  for (const h of hops) {
+    const last = legs[legs.length - 1];
+    if (h.kind === 'net') {
+      if (last && last.kind === 'net') last.hops.push(h);
+      else legs.push({ kind: 'net', hops: [h] });
+    } else if (last && last.kind === 'road') {
+      last.to = h.to; last.keys.push(h.key); last.est += h.est;
+    } else {
+      legs.push({ kind: 'road', from: h.from, to: h.to, keys: [h.key], est: h.est });
+    }
+  }
+  return legs;
+}
+
+/** Plan a route; returns null when no route exists. */
+export async function planRoute(router, from, to, opts) {
+  const known = new Map();
+  let legs;
+  for (let iter = 0; iter < 4; iter++) {
+    const hops = router.route(from, to, opts, known);
+    if (!hops) return null;
+    legs = groupLegs(hops);
+    const roadLegs = legs.filter((l) => l.kind === 'road');
+    await Promise.all(roadLegs.map(async (l) => { l.road = await fetchRoad(l.from, l.to); }));
+    // A road hop much longer than its straight line (a river, a railway)
+    // gets its real length fed back in, and we plan again.
+    let surprised = false;
+    for (const l of roadLegs) {
+      for (const k of l.keys) {
+        if (known.has(k)) continue;
+        known.set(k, l.road.length / l.keys.length);
+        if (l.road.length > l.est * 1.7 + 80) surprised = true;
+      }
+    }
+    if (!surprised) break;
+  }
+  return assemble(router, legs);
+}
+
+function assemble(router, legs) {
+  const runs = [];
+  const push = (cat, name, coords, extra = {}) => {
+    const last = runs[runs.length - 1];
+    if (last && last.cat === cat && last.name === name && !extra.hints && !last.hints) {
+      last.coords.push(...coords.slice(1));
+    } else {
+      runs.push({ cat, name, coords: [...coords], ...extra });
+    }
+  };
+  for (const leg of legs) {
+    if (leg.kind === 'road') {
+      push('road', '', leg.road.coords, { hints: leg.road.hints, approx: leg.road.approx });
+      continue;
+    }
+    for (const h of leg.hops) {
+      const { cat, name } = router.lines[h.line];
+      push(cat, name, [[router.lon[h.a], router.lat[h.a]], [router.lon[h.b], router.lat[h.b]]]);
+    }
+  }
+
+  // One continuous polyline with cumulative distance, for drawing and tracking.
+  const coords = [], along = [];
+  let total = 0;
+  for (const run of runs) {
+    run.start = total;
+    run.coords.forEach((c, i) => {
+      if (coords.length && i === 0) return;
+      if (coords.length) total += haversine(coords[coords.length - 1], c);
+      coords.push(c); along.push(total);
+    });
+    run.end = total;
+    run.length = run.end - run.start;
+  }
+
+  const byCat = {};
+  let seconds = 0;
+  for (const run of runs) {
+    byCat[run.cat] = (byCat[run.cat] || 0) + run.length;
+    seconds += run.length / CAT_INFO[run.cat].speed;
+  }
+  const share = (pred) => (total ? Object.entries(byCat).reduce((s, [c, m]) => s + (pred(c) ? m : 0), 0) / total : 0);
+
+  const route = {
+    runs, coords, along, length: total, seconds, byCat,
+    safeShare: share((c) => CAT_INFO[c].safe),
+    onRouteShare: share((c) => c !== 'road'),
+  };
+  route.steps = buildSteps(route);
+  return route;
+}
+
+/** Interpolated point at a distance along the route. */
+export function pointAt(route, d) {
+  const { coords, along } = route;
+  d = Math.max(0, Math.min(route.length, d));
+  let lo = 0, hi = along.length - 1;
+  while (lo < hi - 1) {
+    const mid = (lo + hi) >> 1;
+    if (along[mid] <= d) lo = mid; else hi = mid;
+  }
+  const seg = along[hi] - along[lo];
+  const t = seg ? (d - along[lo]) / seg : 0;
+  return [coords[lo][0] + (coords[hi][0] - coords[lo][0]) * t, coords[lo][1] + (coords[hi][1] - coords[lo][1]) * t];
+}
+
+/** The run (stretch of one infrastructure type) at a distance along the route. */
+export function runAt(route, d) {
+  return route.runs.find((r) => d < r.end) || route.runs[route.runs.length - 1];
+}
+
+function turnAt(route, d) {
+  const before = bearing(pointAt(route, d - 25), pointAt(route, d));
+  const after = bearing(pointAt(route, d), pointAt(route, d + 25));
+  return ((after - before + 540) % 360) - 180;
+}
+
+export function turnWords(delta) {
+  const a = Math.abs(delta), side = delta < 0 ? 'left' : 'right';
+  if (a < 25) return 'Continue';
+  if (a < 60) return `Bear ${side}`;
+  if (a < 135) return `Turn ${side}`;
+  if (a < 170) return `Sharp ${side}`;
+  return 'Make a U-turn';
+}
+
+// Steps follow named routes rather than every protected/painted switch, so a
+// cycleway that alternates between the two reads as one instruction.
+function segments(route) {
+  const segs = [];
+  for (const run of route.runs) {
+    const key = run.cat === 'road' ? null : run.name || '~';
+    const last = segs[segs.length - 1];
+    const bend = last ? Math.abs(turnAt(route, run.start)) : 0;
+    if (last && key !== null && last.key === key && bend < 60) {
+      last.runs.push(run); last.end = run.end;
+    } else {
+      segs.push({ key, name: run.name, runs: [run], start: run.start, end: run.end });
+    }
+  }
+  return segs;
+}
+
+function makeup(seg) {
+  const m = {};
+  for (const r of seg.runs) m[r.cat] = (m[r.cat] || 0) + r.length;
+  return Object.entries(m).sort((a, b) => b[1] - a[1]);
+}
+
+function buildSteps(route) {
+  const steps = [];
+  const compass = (deg) => ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(deg / 45) % 8];
+
+  segments(route).forEach((seg, k, segs) => {
+    const mix = makeup(seg);
+    const cat = mix[0][0];
+    const road = seg.key === null;
+    const firstHint = road && seg.runs[0].hints?.find((h) => h.d < 20 && h.name);
+    const where = road
+      ? (firstHint ? firstHint.name : 'the road')
+      : seg.name || CAT_INFO[cat].short.toLowerCase();
+    const sub = road
+      ? CAT_INFO.road.label + (seg.runs[0].approx ? ' · route approximate' : '')
+      : mix.slice(0, 2).map(([c]) => CAT_INFO[c].short).join(' + ');
+    if (k === 0) {
+      const head = bearing(pointAt(route, 0), pointAt(route, 30));
+      steps.push({ at: 0, angle: 0, cat, text: `Head ${compass(head)} on ${where}`, sub });
+    } else {
+      const angle = turnAt(route, seg.start);
+      const stay = seg.name && seg.name === segs[k - 1].name;
+      // Where a road hop meets a route the join is rarely a clean turn.
+      const joining = !road && segs[k - 1].key === null && Math.abs(angle) >= 150;
+      const text = joining ? `Join ${where}`
+        : stay ? `${turnWords(angle)} to stay on ${where}`
+        : `${turnWords(angle)} onto ${where}`;
+      steps.push({ at: seg.start, angle, cat, text, sub });
+    }
+    for (const run of seg.runs) {
+      for (const h of run.hints || []) {
+        const at = run.start + h.d;
+        if (h.d < 20 || run.end - at < 20 || h.text === 'Continue') continue;
+        steps.push({ at, angle: h.angle, cat: 'road', text: h.name ? `${h.text} onto ${h.name}` : h.text, sub });
+      }
+    }
+  });
+  steps.sort((a, b) => a.at - b.at);
+  // Turns a few metres apart read better as one instruction.
+  const merged = [];
+  for (const s of steps) {
+    const prev = merged[merged.length - 1];
+    if (prev && s.at - prev.at < 30 && !prev.then) {
+      prev.text += `, then ${s.text.charAt(0).toLowerCase()}${s.text.slice(1)}`;
+      prev.then = true;
+    } else {
+      merged.push(s);
+    }
+  }
+  merged.push({ at: route.length, angle: 0, cat: 'arrive', text: 'Arrive at your destination', sub: '' });
+  for (let i = 0; i < merged.length - 1; i++) merged[i].length = merged[i + 1].at - merged[i].at;
+  return merged;
+}
+
+export function fmtDist(m) {
+  if (m < 950) return `${Math.max(10, Math.round(m / 10) * 10)} m`;
+  return `${(m / 1000).toFixed(m < 9500 ? 1 : 0)} km`;
+}
+
+export function fmtTime(s) {
+  const min = Math.max(1, Math.round(s / 60));
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
+}

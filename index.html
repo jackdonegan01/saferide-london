@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B57A4">
+  <meta name="description" content="Cycle navigation for London that sticks to protected and low-traffic routes.">
+  <title>SafeRide London</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="map" aria-label="Map"></div>
+
+  <div id="ui">
+    <section id="planner" class="card">
+      <header class="brand">
+        <img src="icon.svg" alt="" width="28" height="28">
+        <span>SafeRide <b>London</b></span>
+      </header>
+
+      <div class="fields">
+        <div class="field">
+          <span class="dot dot-start" aria-hidden="true"></span>
+          <input id="fromInput" type="text" placeholder="Choose a start" autocomplete="off" spellcheck="false" aria-label="Start">
+        </div>
+        <div class="field">
+          <span class="dot dot-end" aria-hidden="true"></span>
+          <input id="toInput" type="text" placeholder="Where to?" autocomplete="off" spellcheck="false" aria-label="Destination">
+        </div>
+        <button id="swapBtn" class="icon-btn swap" type="button" aria-label="Swap start and destination">
+          <svg viewBox="0 0 24 24" width="18" height="18"><path d="M7 4v13m0 0-3-3m3 3 3-3M17 20V7m0 0-3 3m3-3 3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <ul id="suggest" class="suggest" role="listbox" hidden></ul>
+      </div>
+
+      <div class="prefs">
+        <div class="modes" role="radiogroup" aria-label="Route preference">
+          <button type="button" role="radio" data-mode="safest">Safest</button>
+          <button type="button" role="radio" data-mode="balanced">Balanced</button>
+          <button type="button" role="radio" data-mode="quickest">Quickest</button>
+        </div>
+        <div class="toggles">
+          <label class="chip"><input type="checkbox" id="avoidParks"><span>Avoid parks</span></label>
+          <label class="chip"><input type="checkbox" id="avoidShared"><span>Avoid shared paths</span></label>
+        </div>
+        <p id="prefHint" class="hint"></p>
+      </div>
+    </section>
+
+    <section id="sheet" class="card" hidden>
+      <button id="sheetHandle" class="handle" type="button" aria-label="Expand or collapse route details"></button>
+      <div id="summary"></div>
+      <ol id="steps" class="steps"></ol>
+    </section>
+  </div>
+
+  <div id="navTop" class="nav-top" hidden>
+    <div class="nav-icon" id="navIcon"></div>
+    <div class="nav-text">
+      <div class="nav-dist" id="navDist"></div>
+      <div class="nav-instr" id="navInstr"></div>
+      <div class="nav-sub" id="navSub"></div>
+    </div>
+  </div>
+  <div id="navBottom" class="nav-bottom" hidden>
+    <div class="nav-infra" id="navInfra"></div>
+    <div class="nav-row">
+      <div class="nav-remaining">
+        <b id="navTime"></b>
+        <span id="navMeta"></span>
+      </div>
+      <button id="voiceBtn" class="icon-btn" type="button" aria-label="Toggle voice"></button>
+      <button id="endBtn" class="btn btn-danger" type="button">End</button>
+    </div>
+  </div>
+
+  <div class="fabs">
+    <button id="recenterBtn" class="pill" type="button" hidden>Re-centre</button>
+    <button id="locateBtn" class="fab" type="button" aria-label="Show my location">
+      <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+    </button>
+    <button id="keyBtn" class="fab" type="button" aria-label="Map key and layers" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="20" height="20"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+    </button>
+  </div>
+
+  <div id="keyPanel" class="card key-panel" hidden>
+    <h2>Map key</h2>
+    <ul class="key-list" id="keyList"></ul>
+    <h3>Also show</h3>
+    <label class="switch"><input type="checkbox" data-layer="ltn"><span>Low Traffic Neighbourhoods</span></label>
+    <label class="switch"><input type="checkbox" data-layer="planned"><span>Planned routes</span></label>
+    <label class="switch"><input type="checkbox" data-layer="construction"><span>Under construction</span></label>
+    <p class="credit">Route data from the <a href="https://www.google.com/maps/d/viewer?mid=1XlpvN9R-Wg7qZHyezO8y-eVlftr4e0WX" target="_blank" rel="noopener">SafeCycleLDN map</a> by Aydin Crouch with contributors and the LCC. Always follow the road and signage on the ground.</p>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
