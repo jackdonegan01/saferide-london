@@ -50,11 +50,13 @@ const THEMES = {
     style: 'https://tiles.openfreemap.org/styles/liberty',
     casing: '#ffffff', casingOpacity: 0.85, done: '#d5dae3', stepEdge: '#ffffff', stepOpacity: 0.9,
     ltn: '#5c6bc0', planned: '#c77dd6', construction: '#8a6d3b', arrive: '#14213d',
+    building: null, // Liberty has its own 3D buildings
   },
   dark: {
     style: 'https://tiles.openfreemap.org/styles/fiord',
     casing: '#1b2130', casingOpacity: 0.7, done: '#6b7489', stepEdge: '#ffffff', stepOpacity: 0.3,
     ltn: '#9fa8ff', planned: '#e0aaf0', construction: '#d1ae74', arrive: '#3d4a63',
+    building: '#3b4662', // Fiord only has flat ones, so we add 3D buildings in this colour
   },
 };
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
@@ -135,6 +137,19 @@ async function addOverlays() {
   // Draw above roads, bridges and buildings but under the labels.
   const styleLayers = map.getStyle().layers;
   const before = styleLayers[styleLayers.findLastIndex((l) => l.type !== 'symbol') + 1]?.id;
+  if (t.building) {
+    // The same building heights Liberty extrudes, from the same tiles.
+    map.addLayer({
+      id: 'building-3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
+      filter: ['!', ['has', 'hide_3d']],
+      paint: {
+        'fill-extrusion-color': t.building,
+        'fill-extrusion-height': ['get', 'render_height'],
+        'fill-extrusion-base': ['get', 'render_min_height'],
+        'fill-extrusion-opacity': 0.8,
+      },
+    }, before);
+  }
   map.addSource('ltn', { type: 'geojson', data: ltn });
   map.addSource('net', { type: 'geojson', data: display });
   for (const id of Object.keys(overlay)) map.addSource(id, { type: 'geojson', data: overlay[id] });
