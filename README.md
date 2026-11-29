@@ -19,11 +19,12 @@ Then open http://localhost:8173. Geolocation works on `localhost`. On a phone, u
   - `display.json`: every line, including planned and under-construction routes, used for drawing.
   - `ltn.json`: Low Traffic Neighbourhood polygons.
 
-  Run it again to pick up changes to the Google map: `python3 tools/build_data.py`.
+  A GitHub Actions job (`.github/workflows/refresh-data.yml`) runs it every Monday and commits the result if the Google map has changed. To refresh sooner, run it by hand from the repo's Actions tab, or locally: `python3 tools/build_data.py`.
 - **`router.js`** runs Dijkstra in the browser. Each kind of infrastructure has a cost per metre: protected < pop-up < park < shared path < painted lane. Road hops cost their distance × a penalty, and the Safest / Balanced / Quickest setting changes that penalty.
 - **`directions.js`** gets real on-road geometry and street names for the road hops from the public OSRM bike server, falling back to BRouter. If a hop turns out much longer than its straight line (for example because of a river or a railway), the route is planned again. Stretches of a road hop that actually follow a mapped route, or an off-road path OSRM names (like "Regent's Canal towpath"), are labelled as that route or as a shared path instead of "road". This file also builds the turn-by-turn steps.
 - **`app.js`** holds the MapLibre map (OpenFreeMap "Liberty" tiles, or "Fiord" when the device is in dark mode — the app follows the system setting live), Photon place search, the route summary with an elevation profile (read from the free AWS "terrarium" terrain tiles, with Open-Meteo's elevation API as a backup) and live navigation. Navigation covers GPS following, off-route rerouting, voice prompts and screen wake lock. **Preview** steps through the directions one turn at a time, flying the map to each turn with the stretch up to the next one outlined.
 
+- **`sw.js`** is a service worker for offline use. The app's files and route data come from the network when there's signal (checked with the server each time, so a new version arrives whole) and from a cache when there isn't. Map tiles are cached as they're viewed, so areas you've looked at still draw without signal. Planning a new route still needs a connection, for the road sections.
 - **`voice.js`** speaks the directions with the device's own speech (the Web Speech API), picking its best British English voice. Nothing leaves the phone and there's nothing to pay for.
 
 Route links can be shared: `?from=lon,lat&fromName=…&to=lon,lat&toName=…`
