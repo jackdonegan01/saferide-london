@@ -46,22 +46,96 @@ routerReady.then(() => navigator.serviceWorker?.register('sw.js')).catch(() => {
 
 // ---------- Theme ----------
 // Light or dark: the choice in Settings > Appearance, or with "System", the
-// device's setting (followed live). Each theme has its own base map and the
-// colours our overlays need to stand out on it.
+// device's setting (followed live). Both use OpenFreeMap's Liberty base map
+// (recoloured for dark, below), with the colours our overlays need to stand
+// out on each.
+const BASE_MAP = 'https://tiles.openfreemap.org/styles/liberty';
 const THEMES = {
   light: {
-    style: 'https://tiles.openfreemap.org/styles/liberty',
     casing: '#ffffff', casingOpacity: 0.85, done: '#d5dae3', stepEdge: '#ffffff', stepOpacity: 0.9,
     ltn: '#5c6bc0', planned: '#c77dd6', construction: '#8a6d3b', arrive: '#14213d',
-    building: null, // Liberty has its own 3D buildings
   },
   dark: {
-    style: 'https://tiles.openfreemap.org/styles/fiord',
     casing: '#1b2130', casingOpacity: 0.7, done: '#6b7489', stepEdge: '#ffffff', stepOpacity: 0.3,
     ltn: '#9fa8ff', planned: '#e0aaf0', construction: '#d1ae74', arrive: '#3d4a63',
-    building: '#3b4662', // Fiord only has flat ones, so we add 3D buildings in this colour
   },
 };
+
+// Dark mode's base map: Liberty with its colours swapped for dark ones, so it
+// keeps the light map's detail (parks, water, road types, landuse, 3D
+// buildings) instead of a single blue-grey. Everything stays low in lightness
+// and colour, so the cycle routes on top still stand out.
+const DARK_MAP = {
+  land: '#1e2531', residential: '#232b38', building: '#2b3342', buildingEdge: '#343d4e',
+  water: '#13314f', waterway: '#1f4b78',
+  park: '#1b3326', parkEdge: '#24432f', wood: '#1e3a29', grass: '#1f3628', wetland: '#1c3833', pitch: '#22392b', cemetery: '#25362a',
+  hospital: '#3a2732', school: '#34311f', sand: '#393526', ice: '#2a3440', aeroway: '#283041', runway: '#363f51',
+  pedestrian: '#2a3241', casing: '#151b25', minor: '#3a4457', service: '#323b4c', path: '#46516a', major: '#4f5b71', majorCasing: '#262e3c',
+  motorway: '#6d5c3f', motorwayCasing: '#3a3125', rail: '#4c5568', boundary: '#56617a',
+  label: '#cdd4e2', labelMinor: '#9ba5b8', roadLabel: '#909bb0', waterLabel: '#72a6dc', transitLabel: '#84b4e8', halo: '#151b25',
+};
+const D = DARK_MAP;
+// [layer id pattern, paint to use]; the first match wins. null hides the layer,
+// and a null paint value drops that property (Liberty's light textures).
+const DARK_RULES = [
+  [/^background$/, { 'background-color': D.land }],
+  [/^natural_earth$/, null],
+  [/^park$/, { 'fill-color': D.park, 'fill-outline-color': D.parkEdge }],
+  [/^park_outline$/, { 'line-color': D.parkEdge }],
+  [/^landuse_residential$/, { 'fill-color': D.residential }],
+  [/^landcover_wood$/, { 'fill-color': D.wood }],
+  [/^landcover_grass$/, { 'fill-color': D.grass }],
+  [/^landcover_ice$/, { 'fill-color': D.ice }],
+  [/^landcover_sand$/, { 'fill-color': D.sand }],
+  [/^landcover_wetland$/, { 'fill-color': D.wetland, 'fill-pattern': null }],
+  [/^road_area_pattern$/, { 'fill-color': D.pedestrian, 'fill-pattern': null }],
+  [/^landuse_(pitch|track)$/, { 'fill-color': D.pitch }],
+  [/^landuse_cemetery$/, { 'fill-color': D.cemetery }],
+  [/^landuse_hospital$/, { 'fill-color': D.hospital }],
+  [/^landuse_school$/, { 'fill-color': D.school }],
+  [/^water$/, { 'fill-color': D.water }],
+  [/^waterway_(tunnel|river|other)$/, { 'line-color': D.waterway }],
+  [/^aeroway_fill$/, { 'fill-color': D.aeroway }],
+  [/^aeroway_(runway|taxiway)$/, { 'line-color': D.runway }],
+  [/_rail(_hatching)?$/, { 'line-color': D.rail }],
+  [/motorway(_link)?_casing$/, { 'line-color': D.motorwayCasing }],
+  [/(link|secondary_tertiary|trunk_primary)_casing$/, { 'line-color': D.majorCasing }],
+  [/_casing$/, { 'line-color': D.casing }],
+  [/motorway(_link)?$/, { 'line-color': D.motorway }],
+  [/(link|secondary_tertiary|trunk_primary)$/, { 'line-color': D.major }],
+  [/service_track$/, { 'line-color': D.service }],
+  [/(minor|street)$/, { 'line-color': D.minor }],
+  [/path_pedestrian$/, { 'line-color': D.path }],
+  [/^building$/, { 'fill-color': D.building, 'fill-outline-color': D.buildingEdge }],
+  [/^building-3d$/, { 'fill-extrusion-color': D.building }],
+  [/^boundary/, { 'line-color': D.boundary }],
+  [/^(waterway_line_label|water_name)/, { 'text-color': D.waterLabel }],
+  [/^poi_transit$/, { 'text-color': D.transitLabel }],
+  [/^(poi_|airport|label_other|label_state|highway-name-path)/, { 'text-color': D.labelMinor }],
+  [/^highway-name/, { 'text-color': D.roadLabel }],
+  [/^label_/, { 'text-color': D.label }],
+];
+function darkBaseMap(style) {
+  for (const layer of style.layers) {
+    // A rule only applies to the kind of layer its paint is for (road names are labels, not lines).
+    const prefix = layer.type === 'symbol' ? 'text-' : layer.type + '-';
+    const rule = DARK_RULES.find(([re, paint]) => re.test(layer.id) && (paint === null || Object.keys(paint).some((k) => k.startsWith(prefix))));
+    if (rule?.[1] === null) { layer.layout = { ...layer.layout, visibility: 'none' }; continue; }
+    if (rule) {
+      layer.paint = { ...layer.paint, ...rule[1] };
+      for (const k in layer.paint) if (layer.paint[k] === null) delete layer.paint[k];
+    }
+    // Labels get a dark halo instead of a white one.
+    if (layer.type === 'symbol' && layer.layout?.['text-field']) {
+      layer.paint = { 'text-halo-width': 1.2, ...layer.paint, 'text-halo-color': D.halo };
+    }
+  }
+  return style;
+}
+// Loads (or reloads) the base map for the current theme; addOverlays then adds ours.
+function loadBaseMap() {
+  map.setStyle(BASE_MAP, { diff: false, transformStyle: theme === 'dark' ? (_, next) => darkBaseMap(next) : undefined });
+}
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 let themePref = store.get('theme', 'system'); // 'system' | 'light' | 'dark'
 const resolveTheme = () => (themePref === 'light' || themePref === 'dark' ? themePref : darkQuery.matches ? 'dark' : 'light');
@@ -78,7 +152,6 @@ const routeColorExpr = () => ['match', ['get', 'c'], ...Object.entries(CAT_INFO)
 // ---------- Map ----------
 const map = new maplibregl.Map({
   container: 'map',
-  style: T().style,
   center: [-0.118, 51.509],
   zoom: 12,
   minZoom: 9,
@@ -86,6 +159,7 @@ const map = new maplibregl.Map({
   attributionControl: false,
   pitchWithRotate: false,
 });
+loadBaseMap();
 map.addControl(new maplibregl.AttributionControl({
   compact: true,
   customAttribution: `Cycle routes: <a href="${SOURCE_MAP}" target="_blank" rel="noopener">SafeCycleLDN</a> · Road legs: OSRM, BRouter · Search: Photon`,
@@ -140,19 +214,6 @@ async function addOverlays() {
   // Draw above roads, bridges and buildings but under the labels.
   const styleLayers = map.getStyle().layers;
   const before = styleLayers[styleLayers.findLastIndex((l) => l.type !== 'symbol') + 1]?.id;
-  if (t.building) {
-    // The same building heights Liberty extrudes, from the same tiles.
-    map.addLayer({
-      id: 'building-3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
-      filter: ['!', ['has', 'hide_3d']],
-      paint: {
-        'fill-extrusion-color': t.building,
-        'fill-extrusion-height': ['get', 'render_height'],
-        'fill-extrusion-base': ['get', 'render_min_height'],
-        'fill-extrusion-opacity': 0.8,
-      },
-    }, before);
-  }
   map.addSource('ltn', { type: 'geojson', data: ltn });
   map.addSource('net', { type: 'geojson', data: display });
   for (const id of Object.keys(overlay)) map.addSource(id, { type: 'geojson', data: overlay[id] });
@@ -223,8 +284,7 @@ function applyTheme() {
   if (next === theme) return;
   theme = next;
   refreshColours();
-  // A full reload of the base map; addOverlays then rebuilds our layers.
-  map.setStyle(T().style, { diff: false });
+  loadBaseMap(); // addOverlays then rebuilds our layers
 }
 darkQuery.addEventListener('change', applyTheme);
 
