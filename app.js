@@ -40,6 +40,9 @@ const state = {
 
 let router = null;
 const routerReady = fetch('data/network.json').then((r) => r.json()).then((d) => { router = new SafeRouter(d); });
+// Offline support (sw.js). Registered once the data has loaded, so installing it
+// re-checks files already in the browser's cache rather than downloading them twice.
+routerReady.then(() => navigator.serviceWorker?.register('sw.js')).catch(() => {});
 
 // ---------- Theme ----------
 // Light or dark: the choice in Settings > Appearance, or with "System", the
@@ -830,6 +833,18 @@ function clearRoute() {
   document.body.classList.remove('has-route');
 }
 
+// Leave the route and go back to just the map: destination cleared, start back
+// to your location, ready for the next search.
+function closeRoute() {
+  if (nav.active) return;
+  if (preview.active) exitPreview({ refit: false });
+  state.from = { current: true };
+  startMarker.remove();
+  renderField('from');
+  setPlace('to', null); // clears the route too
+  writeUrl();
+}
+
 function drawRoute(route) {
   setOverlay('route', {
     type: 'FeatureCollection',
@@ -869,6 +884,12 @@ $('#summary').insertAdjacentHTML('afterend', `
     <button class="btn btn-ghost" id="previewBtn" type="button">Preview</button>
   </div>`);
 $('#goBtn').addEventListener('click', () => startNav());
+// Close (×), top right of the sheet. Also built here for the same reason.
+$('#sheetHandle').insertAdjacentHTML('afterend', `
+  <button id="routeClose" class="icon-btn route-close" type="button" aria-label="Close route">
+    <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+  </button>`);
+$('#routeClose').addEventListener('click', closeRoute);
 $('#previewBtn').addEventListener('click', () => startPreview(0));
 
 const ARROW = (angle, size = 20) => {
@@ -1220,7 +1241,7 @@ function startNav() {
   elevDot.remove();
   startMarker.remove(); // you've left it; the arrow shows where you are
   renderVoice();
-  navigator.wakeLock?.request('screen').then((w) => { nav.wake = w; }).catch(() => {});
+  keepAwake();
   startWatching();
   if (state.here) onPosition(state.here, null, 10, state.speed);
   updateNav();
@@ -1240,6 +1261,15 @@ function endNav() {
   if (state.route) { drawRoute(state.route); fitRoute(state.route); }
   else map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
 }
+
+// Keep the screen on while navigating. The phone drops this whenever the page
+// is hidden (another app, the lock screen), so ask again on the way back.
+function keepAwake() {
+  navigator.wakeLock?.request('screen').then((w) => { nav.wake = w; }).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && nav.active) keepAwake();
+});
 $('#endBtn').addEventListener('click', endNav);
 
 function renderVoice() {

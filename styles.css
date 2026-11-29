@@ -79,7 +79,10 @@ input { font: inherit; color: inherit; }
 }
 #ui > * { pointer-events: auto; }
 #planner { padding: 14px 14px 12px; flex: none; }
-#sheet { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 0 8px; }
+#sheet { position: relative; flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 0 8px; }
+/* Close the route (×), level with the time. */
+.route-close { position: absolute; top: 12px; right: 10px; z-index: 2; width: 34px; height: 34px; background: var(--surface); color: var(--ink); }
+.sum-head { padding-right: 34px; }
 .handle { display: none; }
 
 .brand { display: flex; align-items: center; gap: 10px; font-size: 17px; letter-spacing: -.01em; margin: 0 0 12px 2px; }
@@ -221,7 +224,7 @@ body.searching .field input:not(:placeholder-shown) ~ .f-clear { display: grid; 
 .btn-ghost { background: var(--surface); }
 .btn-ghost:hover { background: var(--line); }
 .btn-danger { background: var(--danger); color: #fff; padding: 10px 18px; }
-.sum-msg { padding: 16px; color: var(--muted); }
+.sum-msg { padding: 16px 50px 16px 16px; color: var(--muted); }
 .spinner {
   width: 18px; height: 18px; border-radius: 50%; display: inline-block; vertical-align: -4px; margin-right: 8px;
   border: 2.5px solid var(--line); border-top-color: var(--brand); animation: spin .8s linear infinite;
@@ -399,6 +402,7 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
   }
   .handle::before { content: ""; display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 10px auto 0; }
   .sum { padding-top: 2px; }
+  .route-close { top: 24px; }
   .fabs { right: 10px; bottom: calc(var(--sheet-h, 0px) + 16px); transition: opacity .2s; }
   body.sheet-tall .fabs { opacity: 0; pointer-events: none; }
   body.navigating .fabs { bottom: 150px; }
