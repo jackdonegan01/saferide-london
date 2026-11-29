@@ -32,7 +32,8 @@ const state = {
   parksAuto: true,
   route: null,
   here: null,
-  heading: null,
+  gpsHeading: null, // direction of travel from GPS (only meaningful when moving)
+  speed: 0,         // m/s, from GPS
   routeSeq: 0,
 };
 
@@ -500,7 +501,7 @@ function startWatching() {
   if (watchId !== null || !navigator.geolocation) return;
   watchId = navigator.geolocation.watchPosition((pos) => {
     const { longitude, latitude, heading, speed, accuracy } = pos.coords;
-    onPosition([longitude, latitude], speed > 0.8 && Number.isFinite(heading) ? heading : null, accuracy);
+    onPosition([longitude, latitude], heading, accuracy, speed);
     locateWaiters.forEach((w) => w.resolve(state.here)); locateWaiters = [];
   }, (err) => {
     locateWaiters.forEach((w) => w.reject(err)); locateWaiters = [];
@@ -516,17 +517,75 @@ function locate() {
 
 function showHere() {
   if (!state.here) return;
-  locMarker.setLngLat(state.here).addTo(map);
+  locMarker.setLngLat(state.here);
+  if (!locEl.isConnected) locMarker.addTo(map);
   const navigating = nav.active && !!state.route;
   locEl.classList.toggle('is-nav', navigating);
   locMarker.setRotation(navigating ? navHeading() : 0);
   if (navigating) return;
+  const h = currentHeading();
   const cone = locEl.querySelector('.cone');
-  cone.hidden = state.heading === null;
-  if (state.heading !== null) cone.style.transform = `rotate(${state.heading}deg)`;
+  cone.hidden = h === null;
+  if (h !== null) cone.style.transform = `rotate(${h}deg)`;
+}
+
+// ---------- Compass ----------
+// When you're stopped or slow, the phone's compass says which way you're
+// facing. Riding, the GPS direction of travel is steadier (a compass gets
+// thrown off by the bike's metal and by bumps), so it takes over.
+const SPEED_FOR_GPS_HEADING = 2; // m/s, about 7 km/h
+const compass = { heading: null, listening: false, lastCamera: 0 };
+const angleDiff = (a, b) => ((a - b + 540) % 360) - 180;
+
+function currentHeading() {
+  if (state.speed >= SPEED_FOR_GPS_HEADING && state.gpsHeading !== null) return state.gpsHeading;
+  return compass.heading ?? state.gpsHeading;
+}
+
+// iPhones need permission, asked from a tap (Start or the locate button);
+// elsewhere the compass can start straight away.
+function startCompass() {
+  const DOE = window.DeviceOrientationEvent;
+  if (compass.listening || !DOE) return;
+  const listen = () => {
+    if (compass.listening) return;
+    compass.listening = true;
+    const type = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation';
+    window.addEventListener(type, onOrientation);
+  };
+  if (typeof DOE.requestPermission === 'function') {
+    DOE.requestPermission().then((r) => { if (r === 'granted') listen(); }).catch(() => {});
+  } else {
+    listen();
+  }
+}
+if (typeof window.DeviceOrientationEvent?.requestPermission !== 'function') startCompass();
+
+function onOrientation(e) {
+  let raw = null;
+  if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) raw = e.webkitCompassHeading; // iPhone
+  else if ((e.absolute || e.type === 'deviceorientationabsolute') && e.alpha !== null) raw = 360 - e.alpha; // Android
+  if (raw === null) return;
+  // Readings are relative to the top of the phone; allow for landscape.
+  const h = (raw + (screen.orientation?.angle ?? 0) + 360) % 360;
+  const prev = compass.heading;
+  // Smooth out jitter, stepping the short way round the circle.
+  compass.heading = prev === null ? h : (prev + angleDiff(h, prev) * 0.25 + 360) % 360;
+  if (prev !== null && Math.abs(angleDiff(compass.heading, prev)) < 0.5) return;
+  if (!state.here) return;
+  showHere();
+  // Turn the map with you while navigating: gently, at most 5 times a second.
+  if (nav.active && nav.follow && state.route && state.speed < SPEED_FOR_GPS_HEADING) {
+    const now = performance.now();
+    if (now - compass.lastCamera > 200 && Math.abs(angleDiff(navHeading(), map.getBearing())) > 3) {
+      compass.lastCamera = now;
+      followCamera(250);
+    }
+  }
 }
 
 $('#locateBtn').addEventListener('click', async () => {
+  startCompass();
   if (nav.active) { nav.follow = true; $('#recenterBtn').hidden = true; followCamera(); return; }
   try {
     const here = await locate();
@@ -827,6 +886,7 @@ const nav = {
 
 function startNav() {
   if (!state.route) return;
+  startCompass(); // from the Start tap, so iPhones can ask for compass access
   if (preview.active) exitPreview({ refit: false });
   if (!state.from.current) {
     toast('Navigation follows your live location — set the start to “Your location” for turn-by-turn.');
@@ -841,7 +901,7 @@ function startNav() {
   renderVoice();
   navigator.wakeLock?.request('screen').then((w) => { nav.wake = w; }).catch(() => {});
   startWatching();
-  if (state.here) onPosition(state.here, state.heading, 10);
+  if (state.here) onPosition(state.here, null, 10, state.speed);
   updateNav();
 }
 
@@ -873,9 +933,11 @@ map.on('dragstart', () => {
 });
 $('#recenterBtn').addEventListener('click', () => { nav.follow = true; $('#recenterBtn').hidden = true; followCamera(); });
 
-function onPosition(lonlat, heading, accuracy) {
+function onPosition(lonlat, heading, accuracy, speed) {
   state.here = lonlat;
-  if (heading !== null && heading !== undefined) state.heading = heading;
+  state.speed = Number.isFinite(speed) ? speed : 0;
+  // GPS only knows your direction once you're moving.
+  if (Number.isFinite(heading) && state.speed > 0.8) state.gpsHeading = heading;
   if (!nav.active || !state.route) { showHere(); return; }
 
   const snap = snapToRoute(state.route, lonlat, nav.along);
@@ -929,13 +991,13 @@ async function reroute(lonlat) {
   }
 }
 
-// Direction of travel: the GPS heading when moving, otherwise the direction
-// the route runs at your current point on it.
+// Which way you're heading: GPS when riding, the compass when stopped or slow,
+// and failing both, the direction the route runs at your point on it.
 function navHeading() {
-  return state.heading ?? bearing(pointAt(state.route, nav.along), pointAt(state.route, nav.along + 20));
+  return currentHeading() ?? bearing(pointAt(state.route, nav.along), pointAt(state.route, nav.along + 20));
 }
 
-function followCamera() {
+function followCamera(duration = 900) {
   if (!state.here || !state.route) return;
   // Like a car sat-nav: your arrow sits ~72% of the way down the screen, so
   // most of the view is the road ahead. Padding moves the map's centre there.
@@ -944,7 +1006,7 @@ function followCamera() {
   const top = Math.max(0, Math.min(Math.round(H * 0.44) + bottom, H - bottom - 40));
   map.easeTo({
     center: state.here, bearing: navHeading(), pitch: 55, zoom: 17,
-    duration: 900, easing: (t) => t,
+    duration, easing: (t) => t,
     padding: { top, bottom, left: 0, right: 0 },
   });
 }
