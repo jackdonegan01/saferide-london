@@ -168,11 +168,11 @@ async function addOverlays() {
     id: 'route-done', type: 'line', source: 'route-done-src', layout: { 'line-cap': 'round' },
     paint: { 'line-color': t.done, 'line-width': lineWidth(5, 11) },
   });
-  // Preview: an edge around the stretch of route the current step covers.
+  // Preview: a soft translucent glow around the stretch of route the current step covers.
   map.addLayer({
     id: 'route-step', type: 'line', source: 'route-step-src',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': t.stepEdge, 'line-width': lineWidth(13, 24) },
+    paint: { 'line-color': t.stepEdge, 'line-width': lineWidth(16, 30), 'line-opacity': 0.3, 'line-blur': 3 },
   }, 'route-line');
 
   applyLayerPrefs();
@@ -1098,9 +1098,6 @@ function startNav() {
   if (!state.route) return;
   startCompass(); // from the Start tap, so iPhones can ask for compass access
   if (preview.active) exitPreview({ refit: false });
-  if (!state.from.current) {
-    toast('Navigation follows your live location — set the start to “Your location” for turn-by-turn.');
-  }
   Object.assign(nav, { active: true, along: 0, off: 0, follow: true, spoken: new Set() });
   unlockAudio(); // from the Start tap, so announcements can play later
   prefetch(['Rerouting', 'You have arrived']);
