@@ -24,6 +24,8 @@ Then open http://localhost:8173. Geolocation works on `localhost`. On a phone, u
 - **`directions.js`** gets real on-road geometry and street names for the road hops from the public OSRM bike server, falling back to BRouter. If a hop turns out much longer than its straight line (for example because of a river or a railway), the route is planned again. Stretches of a road hop that actually follow a mapped route, or an off-road path OSRM names (like "Regent's Canal towpath"), are labelled as that route or as a shared path instead of "road". This file also builds the turn-by-turn steps.
 - **`app.js`** holds the MapLibre map (OpenFreeMap "Liberty" tiles, or "Fiord" when the device is in dark mode — the app follows the system setting live), Photon place search, the route summary with an elevation profile (from Open-Meteo's elevation API) and live navigation. Navigation covers GPS following, off-route rerouting, voice prompts and screen wake lock. **Preview** steps through the directions one turn at a time, flying the map to each turn with the stretch up to the next one outlined.
 
+- **`voice.js`** speaks the directions. Sentences go to `netlify/functions/tts.mjs` (a Netlify function holding the Azure Speech key, voice `en-GB-SoniaNeural`, cached on Netlify's CDN) and are fetched a few turns ahead. If that can't be reached, the phone's best British voice reads them instead. To set it up, deploy this repo to a Netlify site named `saferide-london` and set `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` in its environment.
+
 Route links can be shared: `?from=lon,lat&fromName=…&to=lon,lat&toName=…`
 
 ## Known limits

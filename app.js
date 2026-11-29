@@ -1,5 +1,6 @@
 import { SafeRouter, MODES } from './router.js';
 import { planRoute, CAT_INFO, fmtDist, fmtTime, pointAt, runAt, sliceRoute, bearing } from './directions.js';
+import { unlockAudio, say, prefetch, stop as stopVoice } from './voice.js';
 
 const LONDON_BBOX = [-0.56, 51.26, 0.36, 51.70];
 const PHOTON = 'https://photon.komoot.io';
@@ -914,6 +915,8 @@ function startNav() {
     toast('Navigation follows your live location — set the start to “Your location” for turn-by-turn.');
   }
   Object.assign(nav, { active: true, along: 0, off: 0, follow: true, spoken: new Set() });
+  unlockAudio(); // from the Start tap, so announcements can play later
+  prefetch(['Rerouting', 'You have arrived']);
   document.body.classList.add('navigating');
   $('#navTop').hidden = false;
   $('#navBottom').hidden = false;
@@ -925,12 +928,13 @@ function startNav() {
   startWatching();
   if (state.here) onPosition(state.here, null, 10, state.speed);
   updateNav();
+  speak(state.route.steps[0].text); // "Head south-west on …"
 }
 
 function endNav() {
   nav.active = false;
   nav.wake?.release?.(); nav.wake = null;
-  speechSynthesis?.cancel?.();
+  stopVoice();
   document.body.classList.remove('navigating');
   $('#navTop').hidden = true;
   $('#navBottom').hidden = true;
@@ -948,7 +952,12 @@ function renderVoice() {
     : '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor"/><path d="m16 9 5 6m0-6-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   $('#voiceBtn').setAttribute('aria-pressed', String(nav.voice));
 }
-$('#voiceBtn').addEventListener('click', () => { nav.voice = !nav.voice; store.set('voice', nav.voice); renderVoice(); if (!nav.voice) speechSynthesis?.cancel?.(); });
+$('#voiceBtn').addEventListener('click', () => {
+  nav.voice = !nav.voice;
+  store.set('voice', nav.voice);
+  renderVoice();
+  if (nav.voice) unlockAudio(); else stopVoice();
+});
 
 map.on('dragstart', () => {
   if (nav.active) { nav.follow = false; $('#recenterBtn').hidden = false; }
@@ -1063,25 +1072,50 @@ function updateNav() {
     : empty());
 
   const idx = route.steps.indexOf(next);
+  if (nav.linesFor !== route) {
+    nav.lines = voiceLines(route);
+    nav.linesFor = route;
+    nav.prefetchedTo = -1;
+  }
+  // Keep the next few turns' audio fetched ahead.
+  if (nav.prefetchedTo < idx + 3) {
+    const upcoming = nav.lines.slice(Math.max(idx, nav.prefetchedTo + 1), idx + 4);
+    prefetch(upcoming.flatMap((l) => [l.far, l.now]));
+    nav.prefetchedTo = idx + 3;
+  }
   if (next.cat === 'arrive' && remaining < 25) {
     if (!nav.spoken.has('arrive')) { nav.spoken.add('arrive'); speak('You have arrived'); }
     $('#navDist').textContent = 'Arrived';
     return;
   }
-  if (toNext < 150 && toNext > 40 && !nav.spoken.has(idx + 'far')) {
+  const line = nav.lines[idx];
+  if (line.far && toNext <= line.farAt + 10 && toNext > 40 && !nav.spoken.has(idx + 'far')) {
     nav.spoken.add(idx + 'far');
-    speak(`In ${fmtDist(toNext).replace(' m', ' metres')}, ${next.text}`);
-  } else if (toNext <= 40 && !nav.spoken.has(idx + 'now')) {
+    speak(line.far);
+  } else if (toNext <= 35 && next.cat !== 'arrive' && !nav.spoken.has(idx + 'now')) {
     nav.spoken.add(idx + 'far'); nav.spoken.add(idx + 'now');
-    speak(next.text);
+    speak(line.now);
   }
 }
 
+// What's said for each step: a heads-up at a fixed distance (150, 100 or 50 m,
+// whichever fits before the turn), so each sentence is known in advance and its
+// audio can be fetched ahead; then the instruction itself as you reach it.
+function voiceLines(route) {
+  return route.steps.map((s, i) => {
+    const gap = s.at - (i ? route.steps[i - 1].at : 0);
+    const farAt = Math.min(150, Math.floor((gap - 15) / 50) * 50);
+    const lower = s.text.charAt(0).toLowerCase() + s.text.slice(1);
+    return {
+      farAt,
+      far: i > 0 && farAt >= 50 ? `In ${farAt} metres, ${lower}` : null,
+      now: s.text,
+    };
+  });
+}
+
 function speak(text) {
-  if (!nav.voice || !window.speechSynthesis) return;
-  const u = new SpeechSynthesisUtterance(text.replace(/\bC(\d+)/g, 'C $1').replace(/\bCS(\d+)/g, 'C S $1'));
-  u.lang = 'en-GB';
-  speechSynthesis.speak(u);
+  if (nav.voice) say(text);
 }
 
 // ---------- Shareable links: ?from=lon,lat&fromName=…&to=lon,lat&toName=… ----------

@@ -1,0 +1,5 @@
+# Netlify hosts the Azure voice function (netlify/functions/tts.mjs), and a copy of the
+# static site. Set AZURE_SPEECH_KEY and AZURE_SPEECH_REGION in the site's environment.
+[build]
+  publish = "."
+  functions = "netlify/functions"
