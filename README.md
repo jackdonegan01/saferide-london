@@ -31,3 +31,4 @@ Route links can be shared: `?from=lon,lat&fromName=…&to=lon,lat&toName=…`
 - Directions are inferred from hand-drawn map lines. The map doesn't record one-way restrictions or which side of the road a lane is on, so every line is treated as two-way.
 - Road hops use free public servers (OSRM demo, BRouter, Photon) that rate-limit. A real launch would need self-hosted routing.
 - Parks are avoided automatically around dusk, using a rough monthly sunset table.
+- "Avoid canals" spots towpaths by route name (Regent's Canal, Grand Union, Paddington Arm, Limehouse Cut, River Lea…), because the source map has no canal category. A towpath segment with no name won't be caught.

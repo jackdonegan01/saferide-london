@@ -15,6 +15,12 @@ export const proj = (lon, lat) => [(lon - LON0) * KX, (lat - LAT0) * KY];
 // Relative cost per metre of each kind of infrastructure.
 const CAT_COST = { protected: 1, popup: 1.05, park: 1.05, shared: 1.2, lane: 1.35 };
 
+// The source map has no "canal" category, but towpath routes are named after
+// their canal. Roads and bridges that merely carry a canal's name don't count.
+const CANAL = /canal|towpath|navigation|paddington (arm|basin)|limehouse (cut|basin)|river lea\b/i;
+const NOT_CANAL = /canal (road|bridge)/i;
+const CANAL_AVOID = 25;
+
 export const MODES = {
   safest:   { roadPenalty: 4 },
   balanced: { roadPenalty: 2.2 },
@@ -40,7 +46,10 @@ export class SafeRouter {
       this.lat[i] = data.nodes[2 * i + 1] / s;
       [this.x[i], this.y[i]] = proj(this.lon[i], this.lat[i]);
     }
-    this.lines = data.lines.map(([cat, name]) => ({ cat, name: data.names[name] }));
+    this.lines = data.lines.map(([cat, i]) => {
+      const name = data.names[i];
+      return { cat, name, canal: CANAL.test(name) && !NOT_CANAL.test(name) };
+    });
 
     // Adjacency as flat arrays: kind 0 = network edge (ref = line), 1 = connector (ref = connector id).
     const adj = Array.from({ length: n }, () => []);
@@ -112,7 +121,7 @@ export class SafeRouter {
 
   /**
    * @param from,to  [lon, lat]
-   * @param opts     { roadPenalty, avoidParks, avoidShared }
+   * @param opts     { roadPenalty, avoidParks, avoidShared, avoidCanals }
    * @param known    Map of road-leg key -> measured on-road length (from BRouter),
    *                 used instead of the straight-line estimate.
    * @returns array of hops: { kind: 'net', a, b, line } | { kind: 'road', key, from, to, est }
@@ -167,7 +176,8 @@ export class SafeRouter {
         const v = a[i], kind = a[i + 1], ref = a[i + 2], len = a[i + 3];
         let cost;
         if (kind === 0) {
-          cost = len * catCost[this.lines[ref].cat];
+          const line = this.lines[ref];
+          cost = len * catCost[line.cat] * (opts.avoidCanals && line.canal ? CANAL_AVOID : 1);
         } else {
           cost = this.roadCost(legLen('c' + ref, len), P);
         }

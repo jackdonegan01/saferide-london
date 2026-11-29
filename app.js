@@ -28,6 +28,7 @@ const state = {
   to: null,
   mode: store.get('mode', 'balanced'),
   avoidShared: store.get('avoidShared', false),
+  avoidCanals: store.get('avoidCanals', false),
   avoidParks: parksLikelyClosed(),
   parksAuto: true,
   route: null,
@@ -301,6 +302,7 @@ function renderPrefs() {
   document.querySelectorAll('.modes button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === state.mode)));
   $('#avoidParks').checked = state.avoidParks;
   $('#avoidShared').checked = state.avoidShared;
+  $('#avoidCanals').checked = state.avoidCanals;
   $('#prefHint').textContent = state.parksAuto && state.avoidParks
     ? 'Parks close around dusk, so park routes are avoided right now.'
     : '';
@@ -310,6 +312,7 @@ document.querySelectorAll('.modes button').forEach((b) => b.addEventListener('cl
 }));
 $('#avoidParks').addEventListener('change', (e) => { state.avoidParks = e.target.checked; state.parksAuto = false; renderPrefs(); requestRoute(); });
 $('#avoidShared').addEventListener('change', (e) => { state.avoidShared = e.target.checked; store.set('avoidShared', state.avoidShared); renderPrefs(); requestRoute(); });
+$('#avoidCanals').addEventListener('change', (e) => { state.avoidCanals = e.target.checked; store.set('avoidCanals', state.avoidCanals); renderPrefs(); requestRoute(); });
 
 // ---------- Key panel ----------
 const KEY_ITEMS = [
@@ -421,7 +424,7 @@ async function requestRoute({ keepView = false } = {}) {
     return;
   }
   await routerReady;
-  const opts = { ...MODES[state.mode], avoidParks: state.avoidParks, avoidShared: state.avoidShared };
+  const opts = { ...MODES[state.mode], avoidParks: state.avoidParks, avoidShared: state.avoidShared, avoidCanals: state.avoidCanals };
   const route = await planRoute(router, from, to, opts);
   if (seq !== state.routeSeq) return;
   if (!route) {
