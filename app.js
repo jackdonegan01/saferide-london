@@ -128,8 +128,9 @@ function darkBaseMap(style) {
       layer.paint = { ...layer.paint, ...rule[1] };
       for (const k in layer.paint) if (layer.paint[k] === null) delete layer.paint[k];
     }
-    // Labels get a dark halo instead of a white one.
-    if (layer.type === 'symbol' && layer.layout?.['text-field']) {
+    // Labels get a dark halo instead of a white one; not road numbers, which are
+    // dark on a white shield and would smudge.
+    if (layer.type === 'symbol' && layer.layout?.['text-field'] && !/shield/.test(layer.id)) {
       layer.paint = { 'text-halo-width': 1.2, ...layer.paint, 'text-halo-color': D.halo };
     }
   }
