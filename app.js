@@ -905,6 +905,8 @@ document.querySelectorAll('#keyPanel input[data-layer]').forEach((el) => el.addE
 const popup = new maplibregl.Popup({ closeButton: false, maxWidth: '280px', offset: 8 });
 function onMapClick(e) {
   if (document.body.classList.contains('navigating') || preview.active) return;
+  // While the elevation chart is pointing at a spot, a tap just clears that.
+  if (elevDotEl.isConnected) { hideElevationReadout(); return; }
   const { x, y } = e.point;
   const feats = map.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], { layers: [...NET_LAYERS, 'net-planned', 'net-construction'].filter((id) => map.getLayer(id)) });
   const f = feats[feats.length - 1];
@@ -1346,6 +1348,7 @@ const ELEVATION_API = 'https://api.open-meteo.com/v1/elevation';
 const terrainTiles = new Map(); // "z/x/y" -> Promise<pixel data | null>
 const elevDotEl = Object.assign(document.createElement('div'), { className: 'elev-dot' });
 const elevDot = new maplibregl.Marker({ element: elevDotEl });
+let hideElevationReadout = () => {}; // the chart's crosshair, height and dot on the map
 
 function terrainTile(key) {
   if (!terrainTiles.has(key)) {
@@ -1453,9 +1456,11 @@ function drawElevation(ds, raw, pts, total) {
     elevDot.setLngLat(pts[i]).addTo(map);
   };
   const hide = () => { cross.setAttribute('visibility', 'hidden'); tip.hidden = true; elevDot.remove(); };
+  hideElevationReadout = hide;
   plot.addEventListener('pointermove', show);
   plot.addEventListener('pointerdown', show);
-  // On touch the readout stays put after lifting a finger, until the next touch.
+  // On touch the readout stays put after lifting a finger, until the next touch
+  // on the chart, or a tap on the map.
   plot.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') hide(); });
   plot.addEventListener('pointercancel', hide);
 }
