@@ -1,6 +1,6 @@
 import { SafeRouter, MODES, isCanalName } from './router.js';
 import { planRoute, CAT_INFO, fmtDist, fmtTime, pointAt, runAt, sliceRoute, bearing } from './directions.js';
-import { unlockAudio, say, stop as stopVoice, preferVoice, currentVoice, englishVoices, onVoicesChanged } from './voice.js';
+import { unlockAudio, say, stop as stopVoice, preferVoice, englishVoices, onVoicesChanged, voiceTitle, voiceQuality } from './voice.js';
 
 const LONDON_BBOX = [-0.56, 51.26, 0.36, 51.70];
 const PHOTON = 'https://photon.komoot.io';
@@ -749,7 +749,8 @@ $('#settingsPanel').insertAdjacentHTML('beforeend', `
   <div class="panel-page" id="voicePage" hidden>
     <button class="page-back" type="button">${MENU_ICON('M15 5l-7 7 7 7')}Settings</button>
     <h2>Voice</h2>
-    <p class="page-intro">Directions are read out by a voice on your phone. Tap one to hear it and use it.</p>
+    <label class="switch voice-on"><input type="checkbox" id="voiceOn"><span>Read out directions while you ride</span></label>
+    <p class="page-intro">You can also turn this on and off with the speaker button during a ride. Tap a voice to hear it and use it.</p>
     <button class="btn btn-ghost panel-btn" id="voiceSample" type="button">${MENU_ICON('M8 5v14l11-7z')}Play a sample</button>
     <div class="menu" id="voiceList" role="radiogroup" aria-label="Voice"></div>
     <p class="credit" id="voiceTip"></p>
@@ -793,6 +794,7 @@ function showSettingsPage(id) {
   panel.classList.toggle('on-page', !!id);
   for (const page of panel.querySelectorAll('.panel-page')) page.hidden = page.id !== id;
   panel.scrollTop = 0;
+  if (id === 'voicePage') renderVoices(); // voices can change while the app is open
   (id ? $(`#${id} .page-back`) : panel.querySelector(`[data-page="${from}"]`))?.focus();
 }
 function openSettingsPage(id) {
@@ -811,23 +813,22 @@ preferVoice(store.get('voiceName', null));
 function voiceDetail(v) {
   const region = v.lang.split(/[-_]/)[1]?.toUpperCase();
   const where = region === 'GB' ? 'UK' : region === 'US' ? 'US' : region ? REGIONS.of(region) : '';
-  const quality = /premium/i.test(v.name + v.voiceURI) ? 'Premium' : /enhanced/i.test(v.name + v.voiceURI) ? 'Enhanced'
-    : /neural|natural/i.test(v.name) ? 'Natural' : '';
-  return [`English${where ? ` (${where})` : ''}`, quality].filter(Boolean).join(' · ');
+  return [`English${where ? ` (${where})` : ''}`, voiceQuality(v)].filter(Boolean).join(' · ');
 }
-// "Daniel (Enhanced)", "Eddy (English (United Kingdom))" → "Daniel": the details show underneath.
-const voiceTitle = (v) => v.name.replace(/\s*\(.*\)\s*$/, '');
 
 function renderVoices() {
   const list = englishVoices();
   const saved = store.get('voiceName', null);
   const chosen = list.some((v) => v.name === saved) ? saved : null; // a voice since removed falls back to automatic
   const chosenVoice = list.find((v) => v.name === chosen);
-  $('#voiceSummary').textContent = window.speechSynthesis
-    ? (chosenVoice ? voiceTitle(chosenVoice) : `Automatic${list[0] ? ` (${voiceTitle(list[0])})` : ''}`) : 'Not available';
+  const on = store.get('voice', false);
+  $('#voiceOn').checked = on;
+  $('#voiceSummary').textContent = !window.speechSynthesis ? 'Not available' : !on ? 'Off'
+    : chosenVoice ? voiceTitle(chosenVoice) : `Automatic${list[0] ? ` (${voiceTitle(list[0])})` : ''}`;
   if (!window.speechSynthesis) {
     $('#voiceList').innerHTML = '<p class="menu-empty">This browser can’t speak directions.</p>';
     $('#voiceSample').hidden = true;
+    $('#voiceOn').disabled = true;
     return;
   }
   const rows = [
@@ -841,7 +842,7 @@ function renderVoices() {
     }).join('')
     : '<p class="menu-empty">Loading the voices on this device…</p>';
   $('#voiceTip').innerHTML = IS_IOS
-    ? 'For more natural voices, open the iPhone <b>Settings</b> app, go to <b>Accessibility → Spoken Content → Voices → English</b>, and download an <b>Enhanced</b> or <b>Premium</b> voice. It shows up here next time you open the app.'
+    ? 'iPhones only let websites and web apps use the voices the phone comes with, so <b>Enhanced</b> or <b>Premium</b> voices you download in Settings don’t show up here.'
     : IS_ANDROID
       ? 'For more voices, open your phone’s <b>Settings</b>, search for <b>Text-to-speech</b>, and install more voice data from your speech engine’s settings.'
       : 'These are the voices installed on this device.';
@@ -854,9 +855,14 @@ $('#voiceList').addEventListener('click', (e) => {
   preferVoice(name);
   renderVoices();
   $(`#voiceList [data-voice="${CSS.escape(name ?? '')}"]`)?.focus();
-  say(VOICE_SAMPLE);
+  playSample();
 });
-$('#voiceSample').addEventListener('click', () => say(VOICE_SAMPLE));
+$('#voiceSample').addEventListener('click', playSample);
+$('#voiceOn').addEventListener('change', (e) => setVoiceOn(e.target.checked));
+function playSample() {
+  unlockAudio(); // so it's heard with an iPhone on silent, as directions are
+  say(VOICE_SAMPLE);
+}
 onVoicesChanged(renderVoices);
 renderVoices();
 $('#clearRecent').addEventListener('click', (e) => {
@@ -1559,7 +1565,7 @@ new ResizeObserver(() => {
 
 // ---------- Navigation ----------
 const nav = {
-  active: false, along: 0, off: 0, follow: true, voice: store.get('voice', true),
+  active: false, along: 0, off: 0, follow: true, voice: store.get('voice', false),
   spoken: new Set(), wake: null, rerouting: false, lastReroute: 0,
 };
 
@@ -1568,7 +1574,7 @@ function startNav() {
   startCompass(); // from the Start tap, so iPhones can ask for compass access
   if (preview.active) exitPreview({ refit: false });
   Object.assign(nav, { active: true, along: 0, off: 0, follow: true, spoken: new Set() });
-  unlockAudio(); // from the Start tap, so announcements can play later
+  if (nav.voice) unlockAudio(); // from the Start tap, so announcements can play later
   document.body.classList.add('navigating');
   $('#navTop').hidden = false;
   $('#navBottom').hidden = false;
@@ -1613,12 +1619,16 @@ function renderVoice() {
     : '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor"/><path d="m16 9 5 6m0-6-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   $('#voiceBtn').setAttribute('aria-pressed', String(nav.voice));
 }
-$('#voiceBtn').addEventListener('click', () => {
-  nav.voice = !nav.voice;
-  store.set('voice', nav.voice);
+$('#voiceBtn').addEventListener('click', () => setVoiceOn(!nav.voice));
+// Spoken directions are off until turned on, here or in Settings > Voice.
+function setVoiceOn(on) {
+  nav.voice = on;
+  store.set('voice', on);
   renderVoice();
-  if (nav.voice) unlockAudio(); else stopVoice();
-});
+  renderVoices();
+  if (!on) stopVoice();
+  else if (nav.active) unlockAudio(); // a tap mid-ride; otherwise Start does it
+}
 
 map.on('dragstart', () => {
   if (nav.active) { nav.follow = false; $('#recenterBtn').hidden = false; }

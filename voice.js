@@ -3,9 +3,28 @@
 
 let preferred = null; // a voice's name, or null for automatic
 
-/** Call from a tap (Start): lets later announcements play without one. */
+/** Call from a tap (Start, the speaker button): lets later announcements play
+    without one, and through an iPhone's silent switch. */
 export function unlockAudio() {
+  playThroughSilent();
   window.speechSynthesis?.speak(new SpeechSynthesisUtterance(''));
+}
+
+// An iPhone on silent mutes Safari's speech, as it does a game's sounds. Asking
+// for "playback" audio, the kind music and video use, gets past that: the Audio
+// Session API on iOS 17 and later, and a moment of silence through an <audio>
+// element (from the tap) on older ones. Only on iPhones and iPads: nothing else
+// has the switch, and a Mac would show the silent clip in Now Playing.
+const APPLE_TOUCH = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// A twentieth of a second of silence: an 8 kHz, 8-bit mono WAV.
+const SILENCE = 'data:audio/wav;base64,UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAACA' + 'gICA'.repeat(133);
+let silence = null;
+
+function playThroughSilent() {
+  if (!APPLE_TOUCH) return;
+  if (navigator.audioSession) navigator.audioSession.type = 'playback';
+  silence ??= new Audio(SILENCE);
+  silence.play().catch(() => {});
 }
 
 /** Text as it should be read aloud: route codes spelled out, bracketed asides dropped. */
@@ -31,8 +50,10 @@ export function say(text, { voiceName } = {}) {
   speechSynthesis.speak(u);
 }
 
+/** Stop speaking, and hand the phone's audio back to the silent switch. */
 export function stop() {
   window.speechSynthesis?.cancel();
+  if (APPLE_TOUCH && navigator.audioSession) navigator.audioSession.type = 'auto';
 }
 
 /** Use this voice for directions (by name), or null for the automatic choice. */
@@ -45,11 +66,27 @@ export function currentVoice() {
   return (preferred && allVoices().find((v) => v.name === preferred)) || englishVoices()[0];
 }
 
-/** English voices worth offering, best first. */
+/** English voices worth offering, best first, each once. */
 export function englishVoices() {
+  // iPhones can list a voice more than once, sometimes under slightly different
+  // names; keep the first of any that would look the same in Settings.
+  const seen = new Set();
   return allVoices()
     .filter((v) => score(v) >= 0)
-    .sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
+    .sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name))
+    .filter((v) => {
+      const key = [voiceTitle(v), v.lang.replace('_', '-'), voiceQuality(v)].join('|').toLowerCase();
+      return !seen.has(key) && seen.add(key);
+    });
+}
+
+/** "Daniel (Enhanced)", "Eddy (English (United Kingdom))" → "Daniel", "Eddy". */
+export const voiceTitle = (v) => v.name.replace(/\s*\(.*\)\s*$/, '');
+
+/** "Premium", "Enhanced", "Natural" or "" for a standard voice. */
+export function voiceQuality(v) {
+  const id = v.name + ' ' + v.voiceURI;
+  return /premium/i.test(id) ? 'Premium' : /enhanced/i.test(id) ? 'Enhanced' : /neural|natural/i.test(v.name) ? 'Natural' : '';
 }
 
 /** Calls back when the device's list of voices loads or changes (it often arrives late). */
@@ -62,9 +99,9 @@ export function prefetch() {}
 
 const allVoices = () => window.speechSynthesis?.getVoices() ?? [];
 
-// Apple's novelty voices and its robotic Eloquence ones. Safari marks them in
-// voiceURI; Chrome only gives the name.
-const NOVELTY = /speech\.synthesis\.voice\.|eloquence|^(albert|bad news|bahh|bells|boing|bubbles|cellos|eddy|flo|fred|good news|grandma|grandpa|jester|junior|kathy|organ|ralph|reed|rocko|sandy|shelley|superstar|trinoids|whisper|wobble|zarvox)\b/i;
+// Apple's novelty voices and its robotic Eloquence ones, by name (all Chrome
+// gives) or, for Eloquence, by Safari's voiceURI.
+const NOVELTY = /eloquence|^(albert|bad news|bahh|bells|boing|bubbles|cellos|eddy|flo|fred|good news|grandma|grandpa|jester|junior|kathy|organ|ralph|reed|rocko|sandy|shelley|superstar|trinoids|whisper|wobble|zarvox)\b/i;
 
 // Rank English voices: British first, then the higher-quality ones phones ship.
 function score(v) {

@@ -212,9 +212,14 @@ body.searching .field input:not(:placeholder-shown) ~ .f-clear { display: grid; 
 }
 .elev-tip span { opacity: .75; }
 .elev-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--marker); border: 3px solid var(--marker-ring); box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
-/* Start and Preview stay pinned to the bottom of the panel, however it's scrolled or sized. */
+/* Start and Preview stay pinned to the bottom of the panel, however it's scrolled or sized:
+   shown last and stuck to its bottom edge, though they follow the summary in the page,
+   so a screen reader reaches them before the steps. */
+#sheet { display: flex; flex-direction: column; }
+#sheet > * { flex: none; }
+#sheet:has(> #sheetActions:not([hidden])) { padding-bottom: 0; }
 .actions-bar {
-  position: sticky; bottom: 0; z-index: 1;
+  order: 1; position: sticky; bottom: 0; z-index: 1;
   display: flex; gap: 8px; padding: 10px 16px 12px; background: var(--bg);
 }
 .btn {
@@ -259,6 +264,7 @@ body.searching .field input:not(:placeholder-shown) ~ .f-clear { display: grid; 
 }
 .fab:hover { color: var(--accent); }
 .fab.is-active { color: var(--accent); }
+.maplibregl-ctrl-bottom-left { bottom: env(safe-area-inset-bottom); }
 .pill { border: 0; border-radius: 999px; padding: 10px 16px; background: var(--bg); box-shadow: var(--shadow); font-weight: 600; color: var(--accent); }
 
 .key-panel {
@@ -462,6 +468,10 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
     transition: height .3s cubic-bezier(.2, .8, .2, 1);
   }
   #sheet.dragging { transition: none; }
+  /* Opened from the Home Screen, the page runs down under the home indicator.
+     Start and Preview carry that space themselves, so they sit flush with the
+     bottom edge rather than above a strip of steps showing through. */
+  .actions-bar { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
   #sheet[data-snap="full"] { overflow-y: auto; }
   /* Dragging the handle or summary moves the sheet; only the step list scrolls. */
   .handle, #summary, .actions-bar { touch-action: none; -webkit-user-select: none; user-select: none; }
@@ -472,9 +482,10 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
   .handle::before { content: ""; display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 10px auto 0; }
   .sum { padding-top: 2px; }
   .route-close { top: 24px; }
-  .toast { bottom: calc(var(--sheet-h, 0px) + 12px); } /* above the route sheet */
+  /* Above the route sheet, or else clear of the home indicator. */
+  .toast { bottom: calc(max(var(--sheet-h, 0px), env(safe-area-inset-bottom)) + 12px); }
   body.navigating .toast { bottom: 150px; }
-  .fabs { right: 10px; bottom: calc(var(--sheet-h, 0px) + 16px); transition: opacity .2s; }
+  .fabs { right: 10px; bottom: calc(max(var(--sheet-h, 0px), env(safe-area-inset-bottom)) + 16px); transition: opacity .2s; }
   body.sheet-tall .fabs { opacity: 0; pointer-events: none; }
   body.navigating .fabs { bottom: 150px; }
   /* Map key and Settings: bottom sheets over a light dimmed overlay. */
