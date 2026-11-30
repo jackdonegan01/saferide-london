@@ -198,7 +198,7 @@ const overlayData = Promise.all([
 
 // What's drawn on the route overlays, kept so a theme switch (which reloads the
 // base map and drops our layers) can put it all back.
-const overlay = { route: empty(), 'route-done-src': empty(), 'route-step-src': empty() };
+const overlay = { route: empty(), 'route-flow-src': empty(), 'route-done-src': empty(), 'route-step-src': empty() };
 function setOverlay(id, data) {
   overlay[id] = data;
   map.getSource(id)?.setData(data);
@@ -225,7 +225,7 @@ async function addOverlays() {
   const before = styleLayers[styleLayers.findLastIndex((l) => l.type !== 'symbol') + 1]?.id;
   map.addSource('ltn', { type: 'geojson', data: ltn });
   map.addSource('net', { type: 'geojson', data: display });
-  for (const id of Object.keys(overlay)) map.addSource(id, { type: 'geojson', data: overlay[id] });
+  for (const id of Object.keys(overlay)) map.addSource(id, { type: 'geojson', data: overlay[id], lineMetrics: id === 'route-flow-src' });
 
   map.addLayer({ id: 'ltn-fill', type: 'fill', source: 'ltn', minzoom: 11, paint: { 'fill-color': t.ltn, 'fill-opacity': 0.08 } }, before);
   map.addLayer({ id: 'ltn-line', type: 'line', source: 'ltn', minzoom: 11, paint: { 'line-color': t.ltn, 'line-opacity': 0.35, 'line-width': 1 } }, before);
@@ -261,6 +261,11 @@ async function addOverlays() {
     id: 'route-line', type: 'line', source: 'route',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': routeColorExpr(), 'line-width': lineWidth(4, 9) },
+  });
+  map.addLayer({
+    id: 'route-flow', type: 'line', source: 'route-flow-src',
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-width': lineWidth(4, 9), 'line-gradient': flowGradient(Infinity) },
   });
   map.addLayer({
     id: 'route-done', type: 'line', source: 'route-done-src', layout: { 'line-cap': 'round' },
@@ -1167,6 +1172,7 @@ async function requestRoute({ keepView = false } = {}) {
 function clearRoute() {
   state.route = null;
   setOverlay('route', empty());
+  setOverlay('route-flow-src', empty());
   dimNetwork(false);
   $('#sheet').hidden = true;
   document.body.classList.remove('has-route');
@@ -1189,8 +1195,39 @@ function drawRoute(route) {
     type: 'FeatureCollection',
     features: route.runs.map((r) => ({ type: 'Feature', properties: { c: r.cat }, geometry: { type: 'LineString', coordinates: r.coords } })),
   });
+  setOverlay('route-flow-src', { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: route.coords } });
   setOverlay('route-done-src', empty());
   dimNetwork(true);
+  runFlow();
+}
+
+// Which way the route goes: while you're looking at it (not riding or
+// previewing it), a streak of light runs along it from start to finish every
+// few seconds. Not if your device is set to reduce motion.
+const FLOW = { tail: 0.25, run: 2400, rest: 900, alpha: 0.85 }; // tail: a share of the route; times in ms
+const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let flowFrame = 0, flowFrom = 0;
+
+/** Start the streak from the beginning of the route. */
+function runFlow() {
+  if (lessMotion.matches) return;
+  flowFrom = performance.now();
+  flowFrame ||= requestAnimationFrame(flowStep);
+}
+
+function flowStep(now) {
+  const on = !!state.route && !nav.active && !preview.active;
+  const t = ((now - flowFrom) % (FLOW.run + FLOW.rest)) / FLOW.run; // past 1: resting between runs
+  const head = on && t < 1 ? (1 - Math.cos(Math.PI * t)) / 2 * (1 + FLOW.tail) : Infinity;
+  if (map.getLayer('route-flow')) map.setPaintProperty('route-flow', 'line-gradient', flowGradient(head));
+  flowFrame = on ? requestAnimationFrame(flowStep) : 0;
+}
+
+/** The streak with its head `head` of the way along the route (0 to 1 + tail); Infinity hides it. */
+function flowGradient(head) {
+  const alpha = (u) => (u > head || u < head - FLOW.tail ? 0 : FLOW.alpha * (1 - (head - u) / FLOW.tail));
+  const at = [...new Set([0, head - FLOW.tail, head, head + 0.005, 1].map((u) => Math.min(1, Math.max(0, u))))].sort((a, b) => a - b);
+  return ['interpolate', ['linear'], ['line-progress'], ...at.flatMap((u) => [u, `rgba(255, 255, 255, ${alpha(u).toFixed(3)})`])];
 }
 
 function fitRoute(route) {
@@ -1481,6 +1518,7 @@ function exitPreview({ refit = true } = {}) {
   setOverlay('route-step-src', empty());
   pvDot.remove();
   if (refit && state.route) fitRoute(state.route);
+  if (state.route) runFlow();
 }
 
 $('#pvPrev').addEventListener('click', () => showPreviewStep(preview.i - 1));
