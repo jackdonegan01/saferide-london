@@ -1204,7 +1204,7 @@ function drawRoute(route) {
 // Which way the route goes: while you're looking at it (not riding or
 // previewing it), a streak of light runs along it from start to finish every
 // few seconds. Not if your device is set to reduce motion.
-const FLOW = { tail: 0.25, run: 2400, rest: 900, alpha: 0.85 }; // tail: a share of the route; times in ms
+const FLOW = { tail: 0.25, run: 3200, rest: 900, alpha: 0.85 }; // tail: a share of the route; times in ms
 const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let flowFrame = 0, flowFrom = 0;
 
