@@ -3,28 +3,14 @@
 
 let preferred = null; // a voice's name, or null for automatic
 
-/** Call from a tap (Start, the speaker button): lets later announcements play
-    without one, and through an iPhone's silent switch. */
+// "Ambient" audio, as on iPhones and iPads with Safari 17 or later: directions
+// play over music or a podcast instead of pausing it, and like a game's sounds
+// they're muted when the phone is on silent.
+if (navigator.audioSession) navigator.audioSession.type = 'ambient';
+
+/** Call from a tap (Start, the speaker button): lets later announcements play without one. */
 export function unlockAudio() {
-  playThroughSilent();
   window.speechSynthesis?.speak(new SpeechSynthesisUtterance(''));
-}
-
-// An iPhone on silent mutes Safari's speech, as it does a game's sounds. Asking
-// for "playback" audio, the kind music and video use, gets past that: the Audio
-// Session API on iOS 17 and later, and a moment of silence through an <audio>
-// element (from the tap) on older ones. Only on iPhones and iPads: nothing else
-// has the switch, and a Mac would show the silent clip in Now Playing.
-const APPLE_TOUCH = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-// A twentieth of a second of silence: an 8 kHz, 8-bit mono WAV.
-const SILENCE = 'data:audio/wav;base64,UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAACA' + 'gICA'.repeat(133);
-let silence = null;
-
-function playThroughSilent() {
-  if (!APPLE_TOUCH) return;
-  if (navigator.audioSession) navigator.audioSession.type = 'playback';
-  silence ??= new Audio(SILENCE);
-  silence.play().catch(() => {});
 }
 
 /** Text as it should be read aloud: route codes spelled out, bracketed asides dropped. */
@@ -50,10 +36,9 @@ export function say(text, { voiceName } = {}) {
   speechSynthesis.speak(u);
 }
 
-/** Stop speaking, and hand the phone's audio back to the silent switch. */
+/** Stop speaking. */
 export function stop() {
   window.speechSynthesis?.cancel();
-  if (APPLE_TOUCH && navigator.audioSession) navigator.audioSession.type = 'auto';
 }
 
 /** Use this voice for directions (by name), or null for the automatic choice. */

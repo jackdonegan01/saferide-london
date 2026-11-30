@@ -891,7 +891,7 @@ function renderVoices() {
     }).join('')
     : '<p class="menu-empty">Loading the voices on this device…</p>';
   $('#voiceTip').innerHTML = IS_IOS
-    ? 'iPhones only let websites and web apps use the voices the phone comes with, so <b>Enhanced</b> or <b>Premium</b> voices you download in Settings don’t show up here.'
+    ? 'Directions play over your music without pausing it, and are muted when your iPhone is on silent. iPhones only let websites and web apps use the voices the phone comes with, so <b>Enhanced</b> or <b>Premium</b> voices you download in Settings don’t show up here.'
     : IS_ANDROID
       ? 'For more voices, open your phone’s <b>Settings</b>, search for <b>Text-to-speech</b>, and install more voice data from your speech engine’s settings.'
       : 'These are the voices installed on this device.';
@@ -909,7 +909,7 @@ $('#voiceList').addEventListener('click', (e) => {
 $('#voiceSample').addEventListener('click', playSample);
 $('#voiceOn').addEventListener('change', (e) => setVoiceOn(e.target.checked));
 function playSample() {
-  unlockAudio(); // so it's heard with an iPhone on silent, as directions are
+  unlockAudio();
   say(VOICE_SAMPLE);
 }
 onVoicesChanged(renderVoices);
