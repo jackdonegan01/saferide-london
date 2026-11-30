@@ -167,6 +167,14 @@ map.addControl(new maplibregl.AttributionControl({
   compact: true,
   customAttribution: `Cycle routes: <a href="${SOURCE_MAP}" target="_blank" rel="noopener">SafeCycleLDN</a> · Road legs: OSRM, BRouter · Search: Photon`,
 }), 'bottom-left');
+// Start the credits collapsed (an ⓘ button) so they don't cover the map buttons on
+// phones. MapLibre opens them as the control is added, so close them straight away
+// rather than once the map has loaded, which left them showing for a moment.
+{
+  const attrib = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
+  attrib?.classList.remove('maplibregl-compact-show');
+  attrib?.removeAttribute('open');
+}
 
 const NET_CATS = ['lane', 'park', 'shared', 'canal', 'popup', 'protected'];
 const NET_LAYERS = NET_CATS.map((c) => 'net-' + c);
@@ -196,10 +204,6 @@ function setOverlay(id, data) {
 
 map.on('load', () => {
   map.resize(); // in case the page was laid out while hidden
-  // Start the credits collapsed (an ⓘ button) so they don't cover the map buttons on phones.
-  const attrib = document.querySelector('.maplibregl-ctrl-attrib');
-  attrib?.classList.remove('maplibregl-compact-show');
-  attrib?.removeAttribute('open');
   map.on('click', onMapClick);
   for (const id of NET_LAYERS) {
     map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -324,7 +328,7 @@ const endMarker = new maplibregl.Marker({ element: endEl, draggable: true, ancho
 startMarker.on('dragend', () => setPlace('from', pinPlace(startMarker.getLngLat())));
 endMarker.on('dragend', () => setPlace('to', pinPlace(endMarker.getLngLat())));
 
-// Your position: a blue dot (with a heading cone) while browsing, and a big
+// Your position: a blue dot (with a beam the way you're facing) while browsing, and a big
 // sat-nav style arrow while navigating. The arrow lies flat on the road and
 // tilts with the map; it's drawn large because the tilt foreshortens it.
 const locEl = document.createElement('div');
