@@ -264,7 +264,16 @@ body.searching .field input:not(:placeholder-shown) ~ .f-clear { display: grid; 
 }
 .fab:hover { color: var(--accent); }
 .fab.is-active { color: var(--accent); }
-.maplibregl-ctrl-bottom-left { bottom: env(safe-area-inset-bottom); }
+/* The map credit shown as the app opens: bottom left, clear of the route panel
+   and the home indicator, then faded out. */
+.launch-credit {
+  position: fixed; z-index: 2; left: 412px; bottom: calc(8px + env(safe-area-inset-bottom));
+  max-width: calc(100% - 24px); padding: 3px 8px; border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); color: var(--muted); font-size: 11px;
+  transition: opacity .6s, visibility 0s linear .6s;
+}
+.launch-credit a { color: inherit; }
+.launch-credit.is-gone { opacity: 0; visibility: hidden; }
 .pill { border: 0; border-radius: 999px; padding: 10px 16px; background: var(--bg); box-shadow: var(--shadow); font-weight: 600; color: var(--accent); }
 
 .key-panel {
@@ -329,6 +338,7 @@ body.searching .field input:not(:placeholder-shown) ~ .f-clear { display: grid; 
 .privacy p { margin: 0 0 8px; }
 .privacy ul { margin: 0 0 8px; padding-left: 18px; display: grid; gap: 4px; }
 .privacy b { color: var(--ink); font-weight: 600; }
+.privacy a { color: var(--accent); }
 .panel-btn { width: 100%; margin-top: 4px; color: var(--ink); font-size: 14px; text-decoration: none; }
 .panel-btn:disabled { color: var(--muted); }
 .report-route { margin: 0; padding: 12px 16px 4px; text-align: center; font-size: 13px; }
@@ -430,11 +440,6 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
 .pop-actions { display: flex; gap: 6px; margin-top: 10px; }
 .pop-actions button { border: 0; border-radius: 8px; padding: 7px 10px; background: var(--surface); font-size: 13px; font-weight: 600; }
 .pop-actions button:hover { background: var(--line); }
-.maplibregl-ctrl-attrib { font-size: 11px; }
-:root[data-theme="dark"] .maplibregl-ctrl.maplibregl-ctrl-attrib,
-:root[data-theme="dark"] .maplibregl-ctrl-attrib.maplibregl-compact { background-color: rgba(26, 32, 48, .85); color: var(--muted); }
-:root[data-theme="dark"] .maplibregl-ctrl-attrib a { color: var(--muted); }
-:root[data-theme="dark"] .maplibregl-ctrl-attrib-button { filter: invert(1); }
 
 /* ---------- Phones ---------- */
 @media (max-width: 760px) {
@@ -486,6 +491,7 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
   .toast { bottom: calc(max(var(--sheet-h, 0px), env(safe-area-inset-bottom)) + 12px); }
   body.navigating .toast { bottom: 150px; }
   .fabs { right: 10px; bottom: calc(max(var(--sheet-h, 0px), env(safe-area-inset-bottom)) + 16px); transition: opacity .2s; }
+  .launch-credit { left: 8px; max-width: calc(100% - 72px); bottom: calc(max(var(--sheet-h, 0px), env(safe-area-inset-bottom)) + 8px); }
   body.sheet-tall .fabs { opacity: 0; pointer-events: none; }
   body.navigating .fabs { bottom: 150px; }
   /* Map key and Settings: bottom sheets over a light dimmed overlay. */

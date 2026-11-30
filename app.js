@@ -163,18 +163,19 @@ const map = new maplibregl.Map({
   pitchWithRotate: false,
 });
 loadBaseMap();
-map.addControl(new maplibregl.AttributionControl({
-  compact: true,
-  customAttribution: `Cycle routes: <a href="${SOURCE_MAP}" target="_blank" rel="noopener">SafeCycleLDN</a> · Road legs: OSRM, BRouter · Search: Photon`,
-}), 'bottom-left');
-// Start the credits collapsed (an ⓘ button) so they don't cover the map buttons on
-// phones. MapLibre opens them as the control is added, so close them straight away
-// rather than once the map has loaded, which left them showing for a moment.
-{
-  const attrib = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
-  attrib?.classList.remove('maplibregl-compact-show');
-  attrib?.removeAttribute('open');
-}
+
+// Map credits live in Settings > Map credits. OpenStreetMap's licence also asks
+// for them on the map when it first opens; that line fades after five seconds,
+// or as soon as you move the map, as its guidelines allow.
+const OSM_COPYRIGHT = 'https://www.openstreetmap.org/copyright';
+const launchCredit = document.body.appendChild(Object.assign(document.createElement('div'), {
+  className: 'launch-credit',
+  innerHTML: `© <a href="${OSM_COPYRIGHT}" target="_blank" rel="noopener">OpenStreetMap</a> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>`,
+}));
+const fadeLaunchCredit = () => launchCredit.classList.add('is-gone');
+setTimeout(fadeLaunchCredit, 5000);
+map.once('click', fadeLaunchCredit);
+map.on('movestart', (e) => { if (e.originalEvent) fadeLaunchCredit(); }); // you moved it, not the app
 
 const NET_CATS = ['lane', 'park', 'shared', 'canal', 'popup', 'protected'];
 const NET_LAYERS = NET_CATS.map((c) => 'net-' + c);
@@ -745,6 +746,7 @@ $('#settingsPanel').insertAdjacentHTML('beforeend', `
     <button class="menu-row" type="button" data-page="voicePage"><span>Voice<small id="voiceSummary"></small></span>${MENU_ICON('M9 5l7 7-7 7')}</button>
     <button class="menu-row" type="button" data-page="permPage"><span>Location & compass<small id="permSummary"></small></span>${MENU_ICON('M9 5l7 7-7 7')}</button>
     <button class="menu-row" type="button" data-page="privacyPage"><span>Privacy</span>${MENU_ICON('M9 5l7 7-7 7')}</button>
+    <button class="menu-row" type="button" data-page="creditsPage"><span>Map credits</span>${MENU_ICON('M9 5l7 7-7 7')}</button>
     <a class="menu-row" id="reportGeneral" target="_blank" rel="noopener"
       href="${esc(issueUrl('', '**What happened?**\n\n\n**Where?** (a street, junction or route name)\n'))}">
       <span>Report a problem<small>On GitHub: needs a free account, and reports are public</small></span>${MENU_ICON('M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5')}
@@ -789,6 +791,21 @@ $('#settingsPanel').insertAdjacentHTML('beforeend', `
       </ul>
       <p>Your location only leaves the phone as the start of a route, including when a route is replanned because you've gone off it.</p>
       <button class="btn btn-ghost panel-btn" id="clearRecent" type="button">Clear recent searches</button>
+    </div>
+  </div>
+  <div class="panel-page" id="creditsPage" hidden>
+    <button class="page-back" type="button">${MENU_ICON('M15 5l-7 7 7 7')}Settings</button>
+    <h2>Map credits</h2>
+    <div class="privacy">
+      <p>Map data © <a href="${OSM_COPYRIGHT}" target="_blank" rel="noopener">OpenStreetMap contributors</a>, available under the Open Database Licence.</p>
+      <ul>
+        <li><b>Base map:</b> <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>.</li>
+        <li><b>Cycle routes:</b> the <a href="${SOURCE_MAP}" target="_blank" rel="noopener">SafeCycleLDN</a> map.</li>
+        <li><b>Directions:</b> <a href="https://project-osrm.org" target="_blank" rel="noopener">OSRM</a> on the FOSSGIS server, and <a href="https://brouter.de" target="_blank" rel="noopener">BRouter</a>.</li>
+        <li><b>Search:</b> <a href="https://photon.komoot.io" target="_blank" rel="noopener">Photon</a> by komoot.</li>
+        <li><b>Elevation:</b> Terrain Tiles (Mapzen) on AWS, and <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>.</li>
+        <li><b>Map display:</b> <a href="https://maplibre.org" target="_blank" rel="noopener">MapLibre</a>.</li>
+      </ul>
     </div>
   </div>`);
 // Show one of Settings' pages by id, or null for the main list.
