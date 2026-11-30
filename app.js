@@ -26,8 +26,14 @@ function parksLikelyClosed(d = new Date()) {
   return h < rise || h > set - 0.5;
 }
 
+// Whether SafeRide uses your location and compass (Settings > Location & compass).
+// A site can't take back a permission the browser gave it, so "off" means
+// SafeRide stops asking for and reading them.
+const use = { location: store.get('useLocation', true), compass: store.get('useCompass', true) };
+const startPlace = () => (use.location ? { current: true } : null);
+
 const state = {
-  from: { current: true },
+  from: startPlace(),
   to: null,
   mode: store.get('mode', 'balanced'),
   avoidShared: store.get('avoidShared', false),
@@ -793,15 +799,14 @@ $('#settingsPanel').insertAdjacentHTML('beforeend', `
     <button class="page-back" type="button">${MENU_ICON('M15 5l-7 7 7 7')}Settings</button>
     <h2>Location & compass</h2>
     <div class="perm">
-      <div class="perm-head"><b>Location</b><span class="perm-state" id="locState"></span></div>
+      <label class="perm-head"><b>Location</b><input class="toggle" type="checkbox" role="switch" id="locOn"></label>
       <p>Starts routes from where you are, and follows you while you ride.</p>
-      <button class="btn btn-ghost panel-btn" id="locAllow" type="button">Allow location</button>
+      <p class="perm-note" id="locNote" hidden></p>
       <div class="perm-steps" id="locSteps" hidden></div>
     </div>
     <div class="perm" id="compassPerm" hidden>
-      <div class="perm-head"><b>Compass</b><span class="perm-state" id="compassState"></span></div>
+      <label class="perm-head"><b>Compass</b><input class="toggle" type="checkbox" role="switch" id="compassOn"></label>
       <p>Turns the map to the way you're facing while you're stopped. Once you're moving, the arrow follows your direction of travel without it.</p>
-      <button class="btn btn-ghost panel-btn" id="compassAllow" type="button">Allow compass</button>
       <div class="perm-steps" id="compassSteps" hidden></div>
     </div>
   </div>
@@ -956,7 +961,7 @@ let watchId = null;
 let locateWaiters = [];
 
 function startWatching() {
-  if (watchId !== null || !navigator.geolocation) return;
+  if (watchId !== null || !navigator.geolocation || !use.location) return;
   watchId = navigator.geolocation.watchPosition((pos) => {
     setLocPerm('granted');
     const { longitude, latitude, heading, speed, accuracy } = pos.coords;
@@ -969,9 +974,19 @@ function startWatching() {
 }
 
 function locate() {
+  if (!use.location) return Promise.reject(Object.assign(new Error('Location is off'), { code: 'off' }));
   if (state.here) return Promise.resolve(state.here);
   if (!navigator.geolocation) return Promise.reject(new Error('unsupported'));
   return new Promise((resolve, reject) => { locateWaiters.push({ resolve, reject }); startWatching(); });
+}
+
+/** Stop following your location, and take the dot off the map. */
+function stopWatching() {
+  if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+  watchId = null;
+  locateWaiters.forEach((w) => w.reject(Object.assign(new Error('Location is off'), { code: 'off' }))); locateWaiters = [];
+  state.here = null;
+  locMarker.remove();
 }
 
 function showHere() {
@@ -1003,31 +1018,38 @@ function currentHeading() {
 
 // iPhones need permission, asked from a tap (Start or the locate button);
 // elsewhere the compass can start straight away.
+const ORIENTATION = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation';
 function startCompass({ quiet = false } = {}) {
   const DOE = window.DeviceOrientationEvent;
-  if (compass.listening || !DOE) return;
+  if (compass.listening || !DOE || !use.compass) return;
   const listen = () => {
-    if (compass.listening) return;
+    if (compass.listening || !use.compass) return;
     compass.listening = true;
-    const type = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation';
-    window.addEventListener(type, onOrientation);
+    window.addEventListener(ORIENTATION, onOrientation);
   };
   if (typeof DOE.requestPermission === 'function') {
     DOE.requestPermission().then((r) => {
       perm.compass = r;
       store.set('compass', r);
-      renderPerms();
       if (r === 'granted') listen();
       else if (!quiet && !compass.warned) {
         compass.warned = true;
         toast('Compass is off, so the map only turns with you once you’re moving', { label: 'Fix', run: () => openSettingsPage('permPage') });
       }
+      renderPerms();
     }).catch(() => {});
   } else {
     listen();
   }
 }
 if (typeof window.DeviceOrientationEvent?.requestPermission !== 'function') startCompass();
+
+function stopCompass() {
+  window.removeEventListener(ORIENTATION, onOrientation);
+  compass.listening = false;
+  compass.heading = null;
+  showHere();
+}
 
 function onOrientation(e) {
   let raw = null;
@@ -1053,13 +1075,14 @@ function onOrientation(e) {
 }
 
 $('#locateBtn').addEventListener('click', async () => {
-  startCompass();
+  if (use.location) startCompass();
   if (nav.active) { nav.follow = true; $('#recenterBtn').hidden = true; followCamera(); return; }
   try {
     const here = await locate();
     map.flyTo({ center: here, zoom: Math.max(map.getZoom(), 15) });
   } catch (err) {
-    if (err?.code === 1) toast('Location is blocked for this site', { label: 'Fix', run: () => openSettingsPage('permPage') });
+    if (err?.code === 'off') toast('Location is off', { label: 'Turn on', run: () => { setLocationOn(true); $('#locateBtn').click(); } });
+    else if (err?.code === 1) toast('Location is blocked for this site', { label: 'Fix', run: () => openSettingsPage('permPage') });
     else toast('Couldn’t get your location. Try again in a moment.');
   }
 });
@@ -1067,11 +1090,11 @@ $('#locateBtn').addEventListener('click', async () => {
 // ---------- Permissions: Settings > Location & compass ----------
 // Once someone says no, a site can't show the prompt again itself: location
 // can be asked again only while the browser still says "prompt", and iPhones
-// remember a compass "Don't Allow". So this page shows where things stand,
-// asks again when it can, and otherwise explains how to switch it back on.
+// remember a compass "Don't Allow". So this page has a switch for each (off:
+// SafeRide stops using it), asks again when it can, and otherwise explains how
+// to allow it in the browser or phone settings.
 const perm = { location: navigator.geolocation ? 'unknown' : 'none', compass: store.get('compass', 'unknown') };
 const compassNeedsAsk = () => typeof window.DeviceOrientationEvent?.requestPermission === 'function';
-const PERM_LABEL = { granted: 'On', denied: 'Blocked', none: 'Not available', unknown: 'Not allowed yet', prompt: 'Not allowed yet' };
 
 function setLocPerm(st) {
   if (perm.location === st) return;
@@ -1083,7 +1106,7 @@ function setLocPerm(st) {
 }
 
 function locationSteps() {
-  const again = '<li>Come back and tap <b>Try again</b>, or reload the page.</li>';
+  const again = '<li>Come back and switch <b>Location</b> on again, or reload the page.</li>';
   if (IS_IOS) return `<p>Your iPhone is blocking location for this site. To allow it:</p><ol>
     ${STANDALONE ? '' : '<li>In Safari, tap the page menu beside the web address (<b>aA</b> or <b>⋯</b>), then <b>Website Settings</b>, and set <b>Location</b> to <b>Allow</b>.</li>'}
     <li>In the Settings app, open <b>Privacy & Security → Location Services</b>. Check it's on, and set <b>Safari Websites</b> to <b>While Using the App</b>.</li>${again}</ol>`;
@@ -1099,50 +1122,70 @@ function locationSteps() {
 function compassSteps() {
   return `<p>Your iPhone remembers a “Don't Allow” for the compass. To be asked again:</p><ol>
     <li>Close ${STANDALONE ? 'SafeRide' : 'Safari'} completely: swipe up from the bottom of the screen and hold, then swipe it away.</li>
-    <li>Open SafeRide again and tap <b>Allow compass</b>.</li>
+    <li>Open SafeRide again and switch <b>Compass</b> on.</li>
     <li>Still not asked? In the Settings app, open <b>Apps → Safari → Advanced → Website Data</b>, delete <b>${esc(location.hostname)}</b>, then try again. This also clears your recent searches.</li></ol>`;
 }
 
+let locAsking = false;
+
 function renderPerms() {
-  const show = (el, st) => {
-    el.textContent = PERM_LABEL[st];
-    el.classList.toggle('is-on', st === 'granted');
-    el.classList.toggle('is-off', st === 'denied');
-  };
   const loc = perm.location;
-  show($('#locState'), loc);
-  $('#locAllow').hidden = loc === 'granted' || loc === 'none';
-  $('#locAllow').textContent = loc === 'denied' ? 'Try again' : 'Allow location';
-  $('#locSteps').hidden = loc !== 'denied';
-  if (loc === 'denied') $('#locSteps').innerHTML = locationSteps();
+  const locOn = use.location && (loc === 'granted' || locAsking);
+  $('#locOn').checked = locOn;
+  $('#locOn').disabled = loc === 'none';
+  $('#locSteps').hidden = !use.location || loc !== 'denied';
+  if (!$('#locSteps').hidden) $('#locSteps').innerHTML = locationSteps();
+  // Off here, but the browser still allows it: say where to take that back too.
+  $('#locNote').hidden = use.location || loc !== 'granted';
+  const where = IS_IOS || IS_ANDROID ? 'phone' : 'browser';
+  $('#locNote').textContent = `SafeRide won’t use your location, though your ${where} still allows it. To take back that permission too, change it in your ${where}’s settings.`;
 
-  const askCompass = compassNeedsAsk() && !compass.listening;
   const cmp = compass.listening ? 'granted' : perm.compass;
-  $('#compassPerm').hidden = !compassNeedsAsk();
-  show($('#compassState'), cmp);
-  $('#compassAllow').hidden = !askCompass || cmp === 'granted';
-  $('#compassAllow').textContent = cmp === 'denied' ? 'Try again' : 'Allow compass';
-  $('#compassSteps').hidden = cmp !== 'denied';
-  if (cmp === 'denied') $('#compassSteps').innerHTML = compassSteps();
+  $('#compassPerm').hidden = !compassNeedsAsk() && !IS_ANDROID;
+  $('#compassOn').checked = use.compass && (compass.listening || cmp === 'granted');
+  $('#compassSteps').hidden = !use.compass || cmp !== 'denied';
+  if (!$('#compassSteps').hidden) $('#compassSteps').innerHTML = compassSteps();
 
-  const word = (st) => ({ granted: 'on', denied: 'blocked', none: 'not available' })[st] ?? 'not allowed yet';
-  $('#permSummary').textContent = `Location ${word(loc)}${compassNeedsAsk() ? ` · Compass ${word(cmp)}` : ''}`;
+  const word = (on, st) => (st === 'none' ? 'not available' : on ? 'on' : st === 'denied' ? 'blocked' : 'off');
+  $('#permSummary').textContent = `Location ${word(locOn, use.location ? loc : 'off')}`
+    + ($('#compassPerm').hidden ? '' : ` · Compass ${word(use.compass && compass.listening, use.compass ? cmp : 'off')}`);
 }
 
-$('#locAllow').addEventListener('click', async (e) => {
-  const btn = e.currentTarget;
-  btn.disabled = true;
-  btn.textContent = 'Asking…';
+/** Switch SafeRide's use of your location on (asking the browser if need be) or off. */
+async function setLocationOn(on) {
+  use.location = on;
+  store.set('useLocation', on);
+  if (!on) {
+    if (nav.active) endNav();
+    stopWatching();
+    renderPerms();
+    return;
+  }
+  if (!state.from) { state.from = { current: true }; renderField('from'); }
+  locAsking = true;
+  renderPerms();
   try {
     await locate();
-    toast('Location is on');
+    return true;
   } catch (err) {
-    if (err?.code !== 1) toast('Couldn’t get a location fix. Try again in a moment.');
+    if (err?.code !== 1 && err?.code !== 'off') toast('Couldn’t get a location fix. Try again in a moment.');
+  } finally {
+    locAsking = false;
+    renderPerms();
   }
-  btn.disabled = false;
+}
+
+function setCompassOn(on) {
+  use.compass = on;
+  store.set('useCompass', on);
+  if (on) startCompass({ quiet: true }); else stopCompass();
   renderPerms();
+}
+
+$('#locOn').addEventListener('change', async (e) => {
+  if (await setLocationOn(e.target.checked)) toast('Location is on');
 });
-$('#compassAllow').addEventListener('click', () => startCompass({ quiet: true }));
+$('#compassOn').addEventListener('change', (e) => setCompassOn(e.target.checked));
 
 if (navigator.permissions?.query) {
   navigator.permissions.query({ name: 'geolocation' }).then((p) => {
@@ -1166,9 +1209,11 @@ async function requestRoute({ keepView = false } = {}) {
   const to = state.to.current ? state.here : state.to.lonlat;
   try {
     if (!from) from = await locate();
-  } catch {
+  } catch (err) {
     if (seq !== state.routeSeq) return;
-    showSheet(`<div class="sum-msg">Your location isn’t available. Type a start point instead, or allow location access.
+    showSheet(`<div class="sum-msg">${err?.code === 'off'
+      ? 'Location is off, so routes can’t start from where you are. Type a start point instead, or turn it on.'
+      : 'Your location isn’t available. Type a start point instead, or allow location access.'}
       <button class="link-btn" type="button" data-open-page="permPage">Location settings</button></div>`);
     return;
   }
@@ -1207,7 +1252,7 @@ function clearRoute() {
 function closeRoute() {
   if (nav.active) return;
   if (preview.active) exitPreview({ refit: false });
-  state.from = { current: true };
+  state.from = startPlace();
   startMarker.remove();
   renderField('from');
   setPlace('to', null); // clears the route too
@@ -1662,6 +1707,10 @@ const nav = {
 
 function startNav() {
   if (!state.route) return;
+  if (!use.location) {
+    toast('Navigation needs your location', { label: 'Turn on', run: () => { setLocationOn(true); startNav(); } });
+    return;
+  }
   startCompass(); // from the Start tap, so iPhones can ask for compass access
   if (preview.active) exitPreview({ refit: false });
   Object.assign(nav, { active: true, along: 0, off: 0, follow: true, spoken: new Set() });
