@@ -98,6 +98,7 @@ input { font: inherit; color: inherit; }
   position: relative;
   display: flex; align-items: center; gap: 14px;
   height: 50px; padding: 0 6px; border-radius: 10px;
+  min-width: 0; /* fit its column, so the spinner and clear button squeeze the text instead */
 }
 .field:focus-within { background: var(--surface); }
 .field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 17px; }
@@ -561,7 +562,7 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
   body.searching #sheet, body.searching .fabs, body.searching #keyPanel, body.searching #settingsPanel { display: none !important; }
   body.searching .fields {
     flex: 1; min-height: 0; padding-right: 0;
-    grid-template-columns: 40px 1fr; grid-template-rows: auto 1fr; gap: 6px 4px;
+    grid-template-columns: 40px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 6px 4px;
   }
   body.searching .search-back { display: grid; align-self: center; color: var(--ink); }
   body.searching #planner[data-active="from"] .field-to,
