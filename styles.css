@@ -159,6 +159,28 @@ body.searching .field input:not(:placeholder-shown) ~ .f-clear { display: grid; 
 }
 .suggest .s-head:hover, .suggest .s-empty:hover { background: transparent; }
 
+/* Searching: a spinner in the field, placeholder rows in the list, and earlier
+   results faded until the new ones arrive (app.js setSearchLoading). */
+.f-spin {
+  display: none; flex: none; width: 16px; height: 16px; margin-right: -8px; border-radius: 50%;
+  border: 2px solid var(--line); border-top-color: var(--muted); animation: spin .7s linear infinite;
+}
+.field.is-loading:focus-within .f-spin, body.searching .field.is-loading .f-spin { display: block; }
+.suggest li[data-i] { transition: opacity .2s; }
+.suggest.is-loading li[data-i]:not(:has(.is-loc)) { opacity: .45; }
+.suggest .s-skel { cursor: default; }
+.suggest .s-skel:hover { background: transparent; }
+.s-skel .s-lines { flex: 1; display: grid; gap: 8px; }
+.s-skel .s-lines i { display: block; height: 12px; width: 55%; border-radius: 6px; }
+.s-skel .s-lines i + i { height: 10px; width: 80%; }
+.s-skel:nth-child(3n+2) .s-lines i:first-child { width: 40%; }
+.s-skel:nth-child(3n) .s-lines i:first-child { width: 65%; }
+.s-skel .s-icon, .s-skel .s-lines i {
+  background: linear-gradient(90deg, var(--surface) 35%, var(--line) 50%, var(--surface) 65%) 0 0 / 300% 100%;
+  animation: shimmer 1.3s linear infinite;
+}
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
 .prefs { margin-top: 12px; }
 .modes {
   display: grid; grid-template-columns: repeat(3, 1fr);
@@ -400,6 +422,7 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
 }
 @media (prefers-reduced-motion: reduce) {
   .toast, .toast.is-shown { transform: translate(-50%, 0); }
+  .s-skel .s-icon, .s-skel .s-lines i { animation: none; }
 }
 
 /* ---------- Map bits ---------- */

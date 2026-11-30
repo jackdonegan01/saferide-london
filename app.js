@@ -501,6 +501,8 @@ function showSuggestions(list) {
   if (!list.length) { ul.hidden = true; return; }
   ul.innerHTML = list.map((s, i) => s.head
     ? `<li class="s-head">${esc(s.main)}</li>`
+    : s.skeleton
+      ? '<li class="s-skel" aria-hidden="true"><span class="s-icon"></span><span class="s-lines"><i></i><i></i></span></li>'
     : s.empty
       ? `<li class="s-empty">${esc(s.main)}</li>`
       : `<li role="option" data-i="${i}" aria-selected="false"><span class="s-icon${s.current ? ' is-loc' : ''}">${s.current ? LOC_SVG : kindIcon(s.recent ? 'recent' : s.kind)}</span><span><div class="s-main">${esc(s.main)}</div>${s.sub ? `<div class="s-sub">${esc(s.sub)}</div>` : ''}</span></li>`).join('');
@@ -509,7 +511,7 @@ function showSuggestions(list) {
 
 function pick(i) {
   const s = suggestions[i];
-  if (!s || s.empty || s.head) return;
+  if (!s || s.empty || s.head || s.skeleton) return;
   const which = activeField;
   const place = s.current ? { current: true } : { lonlat: s.lonlat, label: s.main };
   if (!s.current) remember(s);
@@ -526,6 +528,18 @@ function pick(i) {
   inputs[which].blur();
   setPlace(which, place);
   if (!s.current) map.easeTo({ center: s.lonlat, zoom: Math.max(map.getZoom(), 13) });
+}
+
+// While a search is on its way: a spinner in the field, and placeholder rows in
+// the list, or, if it's showing results already, those faded until new ones come.
+function setSearchLoading(which, on) {
+  inputs[which].closest('.field').classList.toggle('is-loading', on);
+  const ul = $('#suggest');
+  ul.classList.toggle('is-loading', on);
+  ul.setAttribute('aria-busy', String(on));
+  if (on && !suggestions.some((s) => s.kind || s.skeleton)) {
+    showSuggestions([...(which === 'from' ? [CURRENT] : []), ...Array(3).fill({ skeleton: true })]);
+  }
 }
 
 let searchTimer, searchSeq = 0;
@@ -548,7 +562,13 @@ for (const which of ['from', 'to']) {
   el.addEventListener('input', () => {
     clearTimeout(searchTimer);
     const q = el.value.trim();
-    if (q.length < 2) { showSuggestions(startingList(which)); return; }
+    if (q.length < 2) {
+      searchSeq++; // drop any search still on its way
+      setSearchLoading(which, false);
+      showSuggestions(startingList(which));
+      return;
+    }
+    setSearchLoading(which, true);
     searchTimer = setTimeout(async () => {
       const seq = ++searchSeq;
       try {
@@ -557,7 +577,9 @@ for (const which of ['from', 'to']) {
         const extra = which === 'from' ? [CURRENT] : [];
         showSuggestions(res.length ? [...extra, ...res] : [...extra, { empty: true, main: 'No places found in London' }]);
       } catch {
-        showSuggestions([{ empty: true, main: 'Search is unavailable right now' }]);
+        if (seq === searchSeq) showSuggestions([{ empty: true, main: 'Search is unavailable right now' }]);
+      } finally {
+        if (seq === searchSeq) setSearchLoading(which, false);
       }
     }, 220);
   });
@@ -576,12 +598,12 @@ for (const which of ['from', 'to']) {
       if (searching()) closeSearch(); else el.blur();
     }
   });
-  // A clear button, shown while searching with text in the field (styles.css).
-  // Added here so a briefly cached older page still gets it.
-  el.insertAdjacentHTML('afterend', `<button class="f-clear" type="button" tabindex="-1" aria-label="Clear">
+  // A clear button, shown while searching with text in the field (styles.css),
+  // and the spinner beside it. Added here so a briefly cached older page still gets them.
+  el.insertAdjacentHTML('afterend', `<span class="f-spin" aria-hidden="true"></span><button class="f-clear" type="button" tabindex="-1" aria-label="Clear">
     <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M8.6 8.6l6.8 6.8m0-6.8-6.8 6.8" stroke-width="2.2" stroke-linecap="round"/></svg>
   </button>`);
-  const clear = el.nextElementSibling;
+  const clear = el.parentElement.querySelector('.f-clear');
   clear.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus, and the keyboard up
   clear.addEventListener('click', () => {
     el.value = '';
