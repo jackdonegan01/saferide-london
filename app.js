@@ -1217,8 +1217,12 @@ function runFlow() {
 
 function flowStep(now) {
   const on = !!state.route && !nav.active && !preview.active;
+  // Held back while the elevation chart is pointing at a spot on the route,
+  // then run again from the start.
+  const held = elevDotEl.isConnected;
+  if (held) flowFrom = now;
   const t = ((now - flowFrom) % (FLOW.run + FLOW.rest)) / FLOW.run; // past 1: resting between runs
-  const head = on && t < 1 ? (1 - Math.cos(Math.PI * t)) / 2 * (1 + FLOW.tail) : Infinity;
+  const head = on && !held && t < 1 ? (1 - Math.cos(Math.PI * t)) / 2 * (1 + FLOW.tail) : Infinity;
   if (map.getLayer('route-flow')) map.setPaintProperty('route-flow', 'line-gradient', flowGradient(head));
   flowFrame = on ? requestAnimationFrame(flowStep) : 0;
 }
