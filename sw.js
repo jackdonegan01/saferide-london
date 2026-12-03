@@ -16,7 +16,7 @@ const NETWORK_WAIT = 4000;   // ms before a cached copy is used instead
 const MAPLIBRE = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl';
 const SHELL = [
   './', 'app.js', 'router.js', 'directions.js', 'streets.js', 'places.js', 'voice.js', 'styles.css',
-  'icon.svg', 'manifest.webmanifest',
+  'icon.svg', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'manifest.webmanifest',
   'data/network.json', 'data/display.json', 'data/ltn.json',
 ];
 

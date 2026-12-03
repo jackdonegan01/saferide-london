@@ -1,6 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#0B57A4"/>
-  <path d="M10 44c10-2 14-22 24-22s10 14 20 12" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
-  <circle cx="14" cy="44" r="5" fill="#fff"/>
-  <circle cx="50" cy="34" r="5" fill="#E3A21A"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1569C7"/><stop offset="1" stop-color="#0A4A8E"/></linearGradient>
+    <clipPath id="round"><rect width="512" height="512" rx="112"/></clipPath>
+  </defs>
+  <!-- A cycle route (green, as protected tracks are on the map) from a start point to a destination pin, over faint streets. -->
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <g fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="20" clip-path="url(#round)">
+    <path d="M-10 186 L522 146"/><path d="M296 -10 L346 522"/><path d="M-10 440 L522 396"/><path d="M118 -10 L150 522"/>
+  </g>
+  <g transform="translate(256 256) scale(1.0) translate(-256 -256)">
+    <path d="M146 384 C 330 384 356 340 356 268" fill="none" stroke="#fff" stroke-width="70" stroke-linecap="round"/>
+    <path d="M146 384 C 330 384 356 340 356 268" fill="none" stroke="#00C94A" stroke-width="42" stroke-linecap="round"/>
+    <circle cx="146" cy="384" r="46" fill="#fff"/>
+    <circle cx="146" cy="384" r="22" fill="#0B57A4"/>
+    <path d="M356 268 C 332 238 296 208 296 172 a60 60 0 1 1 120 0 c0 36 -36 66 -60 96z" fill="#E0525A" stroke="#fff" stroke-width="14" stroke-linejoin="round"/>
+    <circle cx="356" cy="172" r="22" fill="#fff"/>
+  </g>
 </svg>
