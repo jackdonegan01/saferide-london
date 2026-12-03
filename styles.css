@@ -246,9 +246,10 @@ body.searching .field input:not(:placeholder-shown) ~ .f-clear { display: grid; 
   display: flex; gap: 8px; padding: 10px 16px 12px; background: var(--bg);
 }
 /* On a computer (a mouse or trackpad, not a touch screen) nobody rides with
-   it, so there's no Start: Preview, to look through the directions, takes its place. */
+   it, so there's no Start, here or in Preview: Preview, to look through the
+   directions, takes its place. */
 @media (hover: hover) and (pointer: fine) {
-  #goBtn { display: none; }
+  #goBtn, #pvStart { display: none; }
   #previewBtn { flex: 1; background: var(--brand); color: var(--brand-ink); }
   #previewBtn:hover { background: var(--brand-hover); }
 }
