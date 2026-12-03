@@ -1,6 +1,6 @@
 # Rebuilds data/ from the SafeCycleLDN Google map every Monday morning, and
-# the street map from OpenStreetMap on the first Monday of each month, and
-# commits whatever has changed. It can also be run by hand from the repo's
+# the street map and place list from OpenStreetMap on the first Monday of
+# each month, and commits whatever has changed. It can also be run by hand from the repo's
 # Actions tab ("Run workflow"), which rebuilds both.
 name: Refresh route data
 
@@ -22,7 +22,7 @@ jobs:
       - name: Rebuild from the Google map
         run: python3 tools/build_data.py
 
-      - name: Rebuild the street map (first Monday of the month, or by hand)
+      - name: Rebuild the street map and place list (first Monday of the month, or by hand)
         run: |
           if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && [ "$(date +%-d)" -gt 7 ]; then
             echo "Not this week."
@@ -31,6 +31,7 @@ jobs:
           python3 -m venv /tmp/osm
           /tmp/osm/bin/pip install --quiet osmium
           /tmp/osm/bin/python tools/build_streets.py
+          /tmp/osm/bin/python tools/build_places.py
 
       - name: Commit and redeploy if anything changed
         env:

@@ -2,6 +2,7 @@ import { SafeRouter, MODES, isCanalName } from './router.js';
 import { planRoute, CAT_INFO, fmtDist, fmtTime, pointAt, runAt, sliceRoute, bearing } from './directions.js';
 import { unlockAudio, say, stop as stopVoice, preferVoice, englishVoices, onVoicesChanged, voiceTitle, voiceQuality } from './voice.js';
 import { loadStreets } from './streets.js';
+import { loadPlaces, findPostcode } from './places.js';
 
 const LONDON_BBOX = [-0.56, 51.26, 0.36, 51.70];
 const PHOTON = 'https://photon.komoot.io';
@@ -384,15 +385,28 @@ function setPlace(which, place) {
   requestRoute();
 }
 
+const within = (promise, ms) => Promise.race([promise, new Promise((_, fail) => setTimeout(fail, ms, new Error('Timed out')))]);
+
+// A dropped pin's name: a place right there, else the street it's on, else
+// the park or neighbourhood it's in, worked out on the phone; or from Photon,
+// if those haven't downloaded.
 async function reverseGeocode(place) {
+  let label = '';
   try {
-    const r = await fetch(`${PHOTON}/reverse?lon=${place.lonlat[0]}&lat=${place.lonlat[1]}&lang=en`);
-    const f = (await r.json()).features?.[0];
-    if (f) {
-      place.label = describe(f.properties).main;
-      for (const w of ['from', 'to']) if (state[w] === place) renderField(w);
-    }
-  } catch { /* keep "Dropped pin" */ }
+    const [places, streets] = await within(Promise.all([loadPlaces(), loadStreets()]), 4000);
+    label = places.nearest(place.lonlat, 30)?.main || streets.nameAt(...place.lonlat)
+      || places.nearest(place.lonlat, 600, ['park', 'area'])?.main;
+  } catch { /* not downloaded yet */ }
+  if (!label) {
+    try {
+      const r = await fetch(`${PHOTON}/reverse?lon=${place.lonlat[0]}&lat=${place.lonlat[1]}&lang=en`);
+      const f = (await r.json()).features?.[0];
+      if (f) label = describe(f.properties).main;
+    } catch { /* keep "Dropped pin" */ }
+  }
+  if (!label) return;
+  place.label = label;
+  for (const w of ['from', 'to']) if (state[w] === place) renderField(w);
 }
 
 function describe(p) {
@@ -402,8 +416,32 @@ function describe(p) {
   return { main, sub };
 }
 
+// Search runs on the phone, over London's places from OpenStreetMap
+// (places.js), with postcodes looked up on postcodes.io. Photon, komoot's
+// public search server, is asked first about house numbers (it knows them;
+// the phone only knows the street), and otherwise only when the place list
+// hasn't downloaded or has nothing.
 async function geocode(q) {
   const c = map.getCenter();
+  const postcode = await findPostcode(q).catch(() => null);
+  if (postcode) return [postcode];
+  const street = q.trim().replace(/^\d+[a-z]?,?\s+/i, '');
+  const address = street !== q.trim();
+  let local = null;
+  try {
+    local = (await within(loadPlaces(), 3000)).search(street, [c.lng, c.lat]);
+  } catch { /* not downloaded yet */ }
+  if (local?.length && !address) return local;
+  try {
+    const found = await photon(q, c);
+    return found.length || !local ? found : local;
+  } catch (err) {
+    if (local) return local;
+    throw err;
+  }
+}
+
+async function photon(q, c) {
   const url = `${PHOTON}/api/?q=${encodeURIComponent(q)}&limit=6&lang=en&lat=${c.lat}&lon=${c.lng}&bbox=${LONDON_BBOX.join(',')}`;
   const res = await fetch(url);
   const data = await res.json();
@@ -555,7 +593,8 @@ for (const which of ['from', 'to']) {
   el.addEventListener('focus', () => {
     activeField = which;
     openSearch(which);
-    loadStreets().catch(() => {}); // the street map, ready by the time there's a route to plan
+    loadPlaces().catch(() => {}); // ready for the first letter typed
+    loadStreets().catch(() => {}); // and the street map, by the time there's a route to plan
     if (state[which]?.current) { el.value = ''; el.classList.remove('is-current'); }
     el.select();
     showSuggestions(startingList(which));
@@ -819,7 +858,7 @@ $('#settingsPanel').insertAdjacentHTML('beforeend', `
       <p>No account, ads or tracking. Your settings and recent searches stay on this device, and directions are spoken by your phone.</p>
       <p>To find places and plan routes, the app uses free public services. They may keep logs of requests, including your IP address:</p>
       <ul>
-        <li><b>Search:</b> what you type, and any point you drop on the map, go to Photon (komoot).</li>
+        <li><b>Search</b> happens on your phone. Postcodes you type go to postcodes.io. House numbers, and anything searched before the place list has downloaded, go to Photon (komoot), as does a point you drop on the map in that case.</li>
         <li><b>Routes</b> are planned on your phone. Only if that can't be done (say the street map hasn't downloaded yet) do your start, destination and the points between go to the OSRM routing server (FOSSGIS), or BRouter as a backup.</li>
         <li><b>Map:</b> the area you're looking at loads from OpenFreeMap, and the elevation chart from AWS terrain tiles (or Open-Meteo).</li>
         <li><b>The app itself</b> loads from GitHub Pages, and its map software from unpkg.</li>
@@ -837,7 +876,7 @@ $('#settingsPanel').insertAdjacentHTML('beforeend', `
         <li><b>Base map:</b> <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>.</li>
         <li><b>Cycle routes:</b> the <a href="${SOURCE_MAP}" target="_blank" rel="noopener">SafeCycleLDN</a> map.</li>
         <li><b>Directions:</b> planned on your phone over OpenStreetMap's streets; when that can't be done, <a href="https://project-osrm.org" target="_blank" rel="noopener">OSRM</a> on the FOSSGIS server, or <a href="https://brouter.de" target="_blank" rel="noopener">BRouter</a>.</li>
-        <li><b>Search:</b> <a href="https://photon.komoot.io" target="_blank" rel="noopener">Photon</a> by komoot.</li>
+        <li><b>Search:</b> places from OpenStreetMap, searched on your phone; postcodes from <a href="https://postcodes.io" target="_blank" rel="noopener">postcodes.io</a> (Office for National Statistics data); house numbers from <a href="https://photon.komoot.io" target="_blank" rel="noopener">Photon</a> by komoot.</li>
         <li><b>Elevation:</b> Terrain Tiles (Mapzen) on AWS, and <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>.</li>
         <li><b>Map display:</b> <a href="https://maplibre.org" target="_blank" rel="noopener">MapLibre</a>.</li>
       </ul>

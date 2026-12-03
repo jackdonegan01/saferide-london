@@ -15,6 +15,7 @@ import math
 import os
 import sys
 import tempfile
+import time
 import urllib.request
 from collections import defaultdict
 from datetime import date
@@ -166,7 +167,7 @@ def simplify(pts):
 
 def morton(x, y):
     z = 0
-    for i in range(16):
+    for i in range(22):
         z |= ((x >> i) & 1) << (2 * i) | ((y >> i) & 1) << (2 * i + 1)
     return z
 
@@ -321,14 +322,20 @@ def build(path):
     }
 
 
-def main():
+def london_extract():
+    """The Greater London extract: the file named on the command line, or a
+    download (reused for a day, so tools/build_places.py can share it)."""
     if len(sys.argv) > 1:
-        path = sys.argv[1]
-    else:
-        path = os.path.join(tempfile.gettempdir(), "greater-london-latest.osm.pbf")
+        return sys.argv[1]
+    path = os.path.join(tempfile.gettempdir(), "greater-london-latest.osm.pbf")
+    if not os.path.exists(path) or time.time() - os.path.getmtime(path) > 86400:
         print("Downloading", PBF_URL)
         urllib.request.urlretrieve(PBF_URL, path)
-    data = build(path)
+    return path
+
+
+def main():
+    data = build(london_extract())
     with open(OUT, "w") as f:
         json.dump(data, f, separators=(",", ":"), ensure_ascii=False)
     print(f"{len(data['nodes']) // 2} junctions, {len(data['edges']) // 6} streets, "

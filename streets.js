@@ -10,7 +10,8 @@
 
 import { proj } from './router.js';
 
-const SNAP = 250;        // metres: furthest a point can be from a street
+const SNAP = 250;        // metres: furthest a point usually is from a street
+const FAR = 1000;        // metres: furthest it can be at all
 const CELL = 150;        // metres: grid for finding nearby streets
 const LOOK = 12;         // metres back and ahead of a junction for its angle
 const TURN_MIN = 30;     // degrees: gentler bends aren't announced
@@ -125,16 +126,19 @@ export class Streets {
     return out;
   }
 
-  /** The nearest point on a street: { e, along (metres from its a end), pt }. */
-  snap(lon, lat) {
+  /**
+   * The nearest point on a street within `radius` metres (and passing
+   * `accept`, if given): { e, along (metres from its a end), pt }, or null.
+   */
+  snap(lon, lat, radius = SNAP, accept = null) {
     const [px, py] = proj(lon, lat);
-    const cx = Math.floor(px / CELL), cy = Math.floor(py / CELL), r = Math.ceil(SNAP / CELL);
-    let best = null, bd = SNAP;
+    const cx = Math.floor(px / CELL), cy = Math.floor(py / CELL), r = Math.ceil(radius / CELL);
+    let best = null, bd = radius;
     const tried = new Set();
     for (let i = -r; i <= r; i++) {
       for (let j = -r; j <= r; j++) {
         for (const e of this.grid.get((cx + i) * 100000 + cy + j) ?? []) {
-          if (tried.has(e)) continue;
+          if (tried.has(e) || (accept && !accept(e))) continue;
           tried.add(e);
           const xs = this.shapeX(e), ys = this.shapeY(e), ll = this.shapeLL(e);
           let along = 0;
@@ -155,13 +159,20 @@ export class Streets {
     return best;
   }
 
+  /** The name of the nearest named street within `metres`, or ''. */
+  nameAt(lon, lat, metres = 60) {
+    const hit = this.snap(lon, lat, metres, (e) => this.name[e] > 0);
+    return hit ? this.names[this.name[hit.e]] : '';
+  }
+
   /**
    * The best way by bike from `from` to `to` ([lon, lat]), or null. `care`
    * (0–1) is how much busy roads are avoided: 1 for Safest, less for quicker modes.
    * Returns { coords, length, hints: [{ d, angle, name, exit? }], names: [{ d, end, name }] }.
    */
   route(from, to, care = 1) {
-    const s = this.snap(...from), t = this.snap(...to);
+    // Somewhere away from any street (the middle of a big park) joins the nearest one further off.
+    const s = this.snap(...from) ?? this.snap(...from, FAR), t = this.snap(...to) ?? this.snap(...to, FAR);
     if (!s || !t) return null;
     const w = (e) => this.len[e] * (1 + (this.cost[e] - 1) * care);
     const frac = (e) => w(e) / (this.len[e] || 1); // cost per metre

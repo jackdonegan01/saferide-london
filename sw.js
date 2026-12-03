@@ -1,9 +1,10 @@
 // Offline support.
 //
-// The app's own files, and the street map once it's been downloaded: from
-// the network when there's signal (checked with the server every time, so a
-// new version arrives whole rather than mixed with cached old files), from
-// the cache when there isn't, or when the network is too slow to answer.
+// The app's own files, and the street map and place list once they've been
+// downloaded: from the network when there's signal (checked with the server
+// every time, so a new version arrives whole rather than mixed with cached
+// old files), from the cache when there isn't, or when the network is too
+// slow to answer.
 // The base map: tiles, fonts and icons are kept as they're viewed, so the
 // areas you've looked at (say, while previewing a route) still draw offline.
 
@@ -14,7 +15,7 @@ const NETWORK_WAIT = 4000;   // ms before a cached copy is used instead
 
 const MAPLIBRE = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl';
 const SHELL = [
-  './', 'app.js', 'router.js', 'directions.js', 'streets.js', 'voice.js', 'styles.css',
+  './', 'app.js', 'router.js', 'directions.js', 'streets.js', 'places.js', 'voice.js', 'styles.css',
   'icon.svg', 'manifest.webmanifest',
   'data/network.json', 'data/display.json', 'data/ltn.json',
 ];
