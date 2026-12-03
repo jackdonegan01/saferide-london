@@ -1,6 +1,7 @@
 import { SafeRouter, MODES, isCanalName } from './router.js';
 import { planRoute, CAT_INFO, fmtDist, fmtTime, pointAt, runAt, sliceRoute, bearing } from './directions.js';
 import { unlockAudio, say, stop as stopVoice, preferVoice, englishVoices, onVoicesChanged, voiceTitle, voiceQuality } from './voice.js';
+import { loadStreets } from './streets.js';
 
 const LONDON_BBOX = [-0.56, 51.26, 0.36, 51.70];
 const PHOTON = 'https://photon.komoot.io';
@@ -554,6 +555,7 @@ for (const which of ['from', 'to']) {
   el.addEventListener('focus', () => {
     activeField = which;
     openSearch(which);
+    loadStreets().catch(() => {}); // the street map, ready by the time there's a route to plan
     if (state[which]?.current) { el.value = ''; el.classList.remove('is-current'); }
     el.select();
     showSuggestions(startingList(which));
@@ -818,11 +820,11 @@ $('#settingsPanel').insertAdjacentHTML('beforeend', `
       <p>To find places and plan routes, the app uses free public services. They may keep logs of requests, including your IP address:</p>
       <ul>
         <li><b>Search:</b> what you type, and any point you drop on the map, go to Photon (komoot).</li>
-        <li><b>Routes:</b> your start, destination and the points between go to the OSRM routing server (FOSSGIS), or BRouter as a backup.</li>
+        <li><b>Routes</b> are planned on your phone. Only if that can't be done (say the street map hasn't downloaded yet) do your start, destination and the points between go to the OSRM routing server (FOSSGIS), or BRouter as a backup.</li>
         <li><b>Map:</b> the area you're looking at loads from OpenFreeMap, and the elevation chart from AWS terrain tiles (or Open-Meteo).</li>
         <li><b>The app itself</b> loads from GitHub Pages, and its map software from unpkg.</li>
       </ul>
-      <p>Your location only leaves the phone as the start of a route, including when a route is replanned because you've gone off it.</p>
+      <p>Your location only leaves the phone as the start of a route that one of those routing servers has to plan, including when a route is replanned because you've gone off it.</p>
       <button class="btn btn-ghost panel-btn" id="clearRecent" type="button">Clear recent searches</button>
     </div>
   </div>
@@ -834,7 +836,7 @@ $('#settingsPanel').insertAdjacentHTML('beforeend', `
       <ul>
         <li><b>Base map:</b> <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>.</li>
         <li><b>Cycle routes:</b> the <a href="${SOURCE_MAP}" target="_blank" rel="noopener">SafeCycleLDN</a> map.</li>
-        <li><b>Directions:</b> <a href="https://project-osrm.org" target="_blank" rel="noopener">OSRM</a> on the FOSSGIS server, and <a href="https://brouter.de" target="_blank" rel="noopener">BRouter</a>.</li>
+        <li><b>Directions:</b> planned on your phone over OpenStreetMap's streets; when that can't be done, <a href="https://project-osrm.org" target="_blank" rel="noopener">OSRM</a> on the FOSSGIS server, or <a href="https://brouter.de" target="_blank" rel="noopener">BRouter</a>.</li>
         <li><b>Search:</b> <a href="https://photon.komoot.io" target="_blank" rel="noopener">Photon</a> by komoot.</li>
         <li><b>Elevation:</b> Terrain Tiles (Mapzen) on AWS, and <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>.</li>
         <li><b>Map display:</b> <a href="https://maplibre.org" target="_blank" rel="noopener">MapLibre</a>.</li>

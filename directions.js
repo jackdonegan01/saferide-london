@@ -1,9 +1,10 @@
-// Turns a router result into a drawable, navigable route: fetches real
-// on-road geometry for road legs, re-plans if a road hop turns out much longer
-// than it looked, then builds runs (stretches of one kind of infrastructure)
-// and turn-by-turn steps.
+// Turns a router result into a drawable, navigable route: plans the road
+// legs on London's streets (on the phone, or with a public routing server if
+// that can't), re-plans if a road hop turns out much longer than it looked,
+// then builds runs (stretches of one kind of infrastructure) and turn-by-turn steps.
 
 import { isCanalName, CANAL_AVOID } from './router.js';
+import { loadStreets } from './streets.js';
 
 // `color` is the one in use; the app picks it from `light`/`dark` by theme,
 // or `cbLight`/`cbDark` in colour-blind mode. The colour-blind sets avoid
@@ -22,6 +23,7 @@ for (const info of Object.values(CAT_INFO)) info.color = info.light;
 
 const OSRM = 'https://routing.openstreetmap.de/routed-bike/route/v1/driving';
 const BROUTER = 'https://brouter.de/brouter';
+const STREETS_WAIT = 6000; // ms to wait for the street map to download before asking a server
 const roadCache = new Map();
 
 export function haversine(a, b) {
@@ -61,6 +63,17 @@ async function politeFetch(url) {
     inFlight--;
     waiting.shift()?.();
   }
+}
+
+async function streetLeg(from, to, care) {
+  const streets = await Promise.race([
+    loadStreets(),
+    new Promise((_, fail) => setTimeout(fail, STREETS_WAIT, new Error('Street map still downloading'))),
+  ]);
+  const road = streets.route(from, to, care);
+  if (!road) throw new Error('No street route');
+  road.hints = road.hints.map((h) => ({ ...h, text: h.exit ? `At the roundabout, take exit ${h.exit}` : turnWords(h.angle) }));
+  return road;
 }
 
 async function osrmLeg(from, to) {
@@ -106,17 +119,20 @@ async function brouterLeg(from, to) {
   return { coords, length: cum[cum.length - 1], hints };
 }
 
-/** On-road geometry between two points: OSRM bike, then BRouter, then a straight line. */
-export async function fetchRoad(from, to) {
-  const key = [...from, ...to].map((v) => v.toFixed(5)).join(',');
+/**
+ * On-road geometry between two points: planned on the phone, else OSRM bike,
+ * then BRouter, then a straight line. `care` is the mode's streetCare.
+ */
+export async function fetchRoad(from, to, care = 1) {
+  const key = [...from, ...to].map((v) => v.toFixed(5)).join(',') + ',' + care;
   if (roadCache.has(key)) return roadCache.get(key);
   const straight = haversine(from, to);
   let result;
   if (straight < 40) {
     result = { coords: [from, to], length: straight, hints: [] };
   } else {
-    for (const leg of [osrmLeg, brouterLeg]) {
-      try { result = await leg(from, to); break; } catch (err) { console.warn(err.message); }
+    for (const leg of [streetLeg, osrmLeg, brouterLeg]) {
+      try { result = await leg(from, to, care); break; } catch (err) { console.warn(err.message); }
     }
     result ??= { coords: [from, to], length: straight * 1.3, hints: [], approx: true };
   }
@@ -159,7 +175,7 @@ export async function planRoute(router, from, to, opts) {
     if (!hops) return null;
     legs = groupLegs(hops);
     const roadLegs = legs.filter((l) => l.kind === 'road');
-    await Promise.all(roadLegs.map(async (l) => { l.road = await fetchRoad(l.from, l.to); }));
+    await Promise.all(roadLegs.map(async (l) => { l.road = await fetchRoad(l.from, l.to, opts.streetCare); }));
     // Feed what each road hop turned out to be back in, and plan again if
     // that changes things: one much longer than its straight line (a river,
     // a railway), or, with Avoid canals on, one the road router sent along a

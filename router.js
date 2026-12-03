@@ -22,10 +22,11 @@ const NOT_CANAL = /canal (road|bridge)/i;
 export const CANAL_AVOID = 25;
 export const isCanalName = (name) => CANAL.test(name) && !NOT_CANAL.test(name);
 
+// streetCare: how much the on-road parts avoid busy roads (streets.js), 0–1.
 export const MODES = {
-  safest:   { roadPenalty: 4 },
-  balanced: { roadPenalty: 2.2 },
-  quickest: { roadPenalty: 1.3 },
+  safest:   { roadPenalty: 4, streetCare: 1 },
+  balanced: { roadPenalty: 2.2, streetCare: 0.6 },
+  quickest: { roadPenalty: 1.3, streetCare: 0.25 },
 };
 
 const ROAD_DETOUR = 1.3;   // streets are rarely straight lines
