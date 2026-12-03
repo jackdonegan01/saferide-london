@@ -1367,8 +1367,9 @@ function showSheet(html) {
   $('#reportRoute').hidden = true;
   setSnap(null); // a message: just fit it
 }
-// Start and Preview, pinned to the bottom of the sheet. Built here rather than in
-// index.html, so a briefly cached older page still works with this script.
+// Start and Preview, pinned to the bottom of the sheet (Start only on touch
+// screens: styles.css). Built here rather than in index.html, so a briefly
+// cached older page still works with this script.
 $('#summary').insertAdjacentHTML('afterend', `
   <div id="sheetActions" class="actions-bar" hidden>
     <button class="btn btn-primary" id="goBtn" type="button"></button>
