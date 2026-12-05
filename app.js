@@ -854,7 +854,7 @@ renderThemePref();
 // maker through Web3Forms (free, 250 messages a month). Its key is public by
 // design: all it can do is email that one address. Without a key, problems are
 // reported as public GitHub issues instead.
-const FEEDBACK_KEY = '';
+const FEEDBACK_KEY = '64b490ed-c466-4400-83af-648228296a05';
 const FEEDBACK_API = 'https://api.web3forms.com/submit';
 const ISSUES = 'https://github.com/jackdonegan01/saferide-london/issues/new';
 function issueUrl(title, body) {
