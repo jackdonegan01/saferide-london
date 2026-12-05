@@ -301,10 +301,10 @@ body.searching .field input:not(:placeholder-shown) ~ .f-clear { display: grid; 
   position: fixed; z-index: 2; left: 412px; bottom: calc(8px + env(safe-area-inset-bottom));
   max-width: calc(100% - 24px); padding: 3px 8px; border-radius: 8px;
   background: color-mix(in srgb, var(--bg) 88%, transparent); color: var(--muted); font-size: 11px;
-  transition: opacity .6s, visibility 0s linear .6s;
+  transition: opacity .6s, visibility 0s;
 }
 .launch-credit a { color: inherit; }
-.launch-credit.is-gone { opacity: 0; visibility: hidden; }
+.launch-credit.is-gone { opacity: 0; visibility: hidden; transition: opacity .6s, visibility 0s linear .6s; }
 .pill { border: 0; border-radius: 999px; padding: 10px 16px; background: var(--bg); box-shadow: var(--shadow); font-weight: 600; color: var(--accent); }
 
 .key-panel {

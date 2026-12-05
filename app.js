@@ -61,6 +61,13 @@ routerReady.then(() => navigator.serviceWorker?.register('sw.js')).catch(() => {
 // (recoloured for dark, below), with the colours our overlays need to stand
 // out on each.
 const BASE_MAP = 'https://tiles.openfreemap.org/styles/liberty';
+// Satellite view: Esri's World Imagery, on the free tier of an ArcGIS Location
+// Platform account (2 million tiles a month; past that the tiles stop, nothing
+// is charged). The key is public by design: it only works from this site's
+// address and can only load basemaps. Without a key there's no Satellite switch.
+const ESRI_KEY = '';
+const SATELLITE = `https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=${ESRI_KEY}`;
+const ESRI_CREDIT = 'Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> · Esri, Maxar, Earthstar Geographics, and the GIS User Community';
 const THEMES = {
   light: {
     casing: '#ffffff', casingOpacity: 0.85, done: '#d5dae3', stepEdge: '#ffffff', stepOpacity: 0.9,
@@ -175,20 +182,28 @@ loadBaseMap();
 
 // Map credits live in Settings > Map credits. OpenStreetMap's licence also asks
 // for them on the map when it first opens; that line fades after five seconds,
-// or as soon as you move the map, as its guidelines allow.
+// or as soon as you move the map, as its guidelines allow. In satellite view
+// Esri's credit stays on the map the whole time.
 const OSM_COPYRIGHT = 'https://www.openstreetmap.org/copyright';
+const OSM_CREDIT = `© <a href="${OSM_COPYRIGHT}" target="_blank" rel="noopener">OpenStreetMap</a>`;
+const BASE_CREDIT = `${OSM_CREDIT} · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>`;
 const launchCredit = document.body.appendChild(Object.assign(document.createElement('div'), {
-  className: 'launch-credit',
-  innerHTML: `© <a href="${OSM_COPYRIGHT}" target="_blank" rel="noopener">OpenStreetMap</a> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>`,
+  className: 'launch-credit', innerHTML: BASE_CREDIT,
 }));
-const fadeLaunchCredit = () => launchCredit.classList.add('is-gone');
+let creditFaded = false;
+function renderCredit() {
+  const satellite = !!(ESRI_KEY && layerPrefs.satellite);
+  launchCredit.innerHTML = satellite ? `${ESRI_CREDIT} · ${OSM_CREDIT}` : BASE_CREDIT;
+  launchCredit.classList.toggle('is-gone', creditFaded && !satellite);
+}
+const fadeLaunchCredit = () => { creditFaded = true; renderCredit(); };
 setTimeout(fadeLaunchCredit, 5000);
 map.once('click', fadeLaunchCredit);
 map.on('movestart', (e) => { if (e.originalEvent) fadeLaunchCredit(); }); // you moved it, not the app
 
 const NET_CATS = ['lane', 'park', 'shared', 'canal', 'popup', 'protected'];
 const NET_LAYERS = NET_CATS.map((c) => 'net-' + c);
-const OPTIONAL_LAYERS = { ltn: ['ltn-fill', 'ltn-line'], planned: ['net-planned'], construction: ['net-construction'] };
+const OPTIONAL_LAYERS = { satellite: ['satellite'], ltn: ['ltn-fill', 'ltn-line'], planned: ['net-planned'], construction: ['net-construction'] };
 const layerPrefs = store.get('layers', { ltn: true, planned: false, construction: false });
 
 const lineWidth = (lo, hi) => ['interpolate', ['linear'], ['zoom'], 10, lo, 13, (lo + hi) / 2, 17, hi];
@@ -235,6 +250,15 @@ async function addOverlays() {
   map.addSource('net', { type: 'geojson', data: display });
   for (const id of Object.keys(overlay)) map.addSource(id, { type: 'geojson', data: overlay[id], lineMetrics: id === 'route-flow-src' });
 
+  // Satellite imagery covers the base map but stays under our lines and the
+  // labels. While it's hidden none of its tiles are loaded.
+  if (ESRI_KEY) {
+    map.addSource('satellite', { type: 'raster', tiles: [SATELLITE], tileSize: 256, maxzoom: 19 });
+    map.addLayer({
+      id: 'satellite', type: 'raster', source: 'satellite', layout: { visibility: 'none' },
+      paint: { 'raster-brightness-max': theme === 'dark' ? 0.75 : 1 },
+    }, before);
+  }
   map.addLayer({ id: 'ltn-fill', type: 'fill', source: 'ltn', minzoom: 11, paint: { 'fill-color': t.ltn, 'fill-opacity': 0.08 } }, before);
   map.addLayer({ id: 'ltn-line', type: 'line', source: 'ltn', minzoom: 11, paint: { 'line-color': t.ltn, 'line-opacity': 0.35, 'line-width': 1 } }, before);
   for (const [id, dash] of [['planned', [2, 2]], ['construction', [1, 1.5]]]) {
@@ -326,7 +350,23 @@ function applyLayerPrefs() {
     for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', layerPrefs[k] ? 'visible' : 'none');
   }
   document.querySelectorAll('#keyPanel input[data-layer]').forEach((el) => { el.checked = !!layerPrefs[el.dataset.layer]; });
+  renderCredit();
 }
+
+// When Esri stops serving imagery (the key has expired, or the month's free
+// tiles are used up) its tiles come back as an error message, not a picture.
+// One check per go, so a dropped tile doesn't cost more tiles.
+let satelliteChecked = false;
+map.on('error', async (e) => {
+  if (e.sourceId !== 'satellite' || satelliteChecked) return;
+  satelliteChecked = true;
+  const res = await fetch(SATELLITE.replace('{z}/{y}/{x}', '10/340/511')).catch(() => null); // central London
+  if (!res?.headers.get('content-type')?.includes('json')) return; // offline, or one bad tile
+  layerPrefs.satellite = false;
+  store.set('layers', layerPrefs);
+  applyLayerPrefs();
+  toast("Satellite view isn't available right now");
+});
 
 function dimNetwork(dim) {
   for (const id of NET_LAYERS) if (map.getLayer(id)) map.setPaintProperty(id, 'line-opacity', dim ? 0.35 : 0.9);
@@ -860,7 +900,7 @@ $('#settingsPanel').insertAdjacentHTML('beforeend', `
       <ul>
         <li><b>Search</b> happens on your phone. Postcodes you type go to postcodes.io. House numbers, and anything searched before the place list has downloaded, go to Photon (komoot), as does a point you drop on the map in that case.</li>
         <li><b>Routes</b> are planned on your phone. Only if that can't be done (say the street map hasn't downloaded yet) do your start, destination and the points between go to the OSRM routing server (FOSSGIS), or BRouter as a backup.</li>
-        <li><b>Map:</b> the area you're looking at loads from OpenFreeMap, and the elevation chart from AWS terrain tiles (or Open-Meteo).</li>
+        <li><b>Map:</b> the area you're looking at loads from OpenFreeMap${ESRI_KEY ? ' (and from Esri, in satellite view)' : ''}, and the elevation chart from AWS terrain tiles (or Open-Meteo).</li>
         <li><b>The app itself</b> loads from GitHub Pages, and its map software from unpkg.</li>
       </ul>
       <p>Your location only leaves the phone as the start of a route that one of those routing servers has to plan, including when a route is replanned because you've gone off it.</p>
@@ -873,7 +913,8 @@ $('#settingsPanel').insertAdjacentHTML('beforeend', `
     <div class="privacy">
       <p>Map data © <a href="${OSM_COPYRIGHT}" target="_blank" rel="noopener">OpenStreetMap contributors</a>, available under the Open Database Licence.</p>
       <ul>
-        <li><b>Base map:</b> <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>.</li>
+        <li><b>Base map:</b> <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>.</li>${ESRI_KEY ? `
+        <li><b>Satellite view:</b> ${ESRI_CREDIT}.</li>` : ''}
         <li><b>Cycle routes:</b> the <a href="${SOURCE_MAP}" target="_blank" rel="noopener">SafeCycleLDN</a> map.</li>
         <li><b>Directions:</b> planned on your phone over OpenStreetMap's streets; when that can't be done, <a href="https://project-osrm.org" target="_blank" rel="noopener">OSRM</a> on the FOSSGIS server, or <a href="https://brouter.de" target="_blank" rel="noopener">BRouter</a>.</li>
         <li><b>Search:</b> places from OpenStreetMap, searched on your phone; postcodes from <a href="https://postcodes.io" target="_blank" rel="noopener">postcodes.io</a> (Office for National Statistics data); house numbers from <a href="https://photon.komoot.io" target="_blank" rel="noopener">Photon</a> by komoot.</li>
@@ -965,8 +1006,10 @@ $('#clearRecent').addEventListener('click', (e) => {
   e.currentTarget.textContent = 'Recent searches cleared';
   e.currentTarget.disabled = true;
 });
+if (!ESRI_KEY) $('#satSwitch').remove();
 document.querySelectorAll('#keyPanel input[data-layer]').forEach((el) => el.addEventListener('change', () => {
   layerPrefs[el.dataset.layer] = el.checked; store.set('layers', layerPrefs); applyLayerPrefs();
+  if (el.dataset.layer === 'satellite' && el.checked) satelliteChecked = false;
 }));
 
 // ---------- Map click: info + set start/end ----------
