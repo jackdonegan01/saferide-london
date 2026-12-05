@@ -183,19 +183,40 @@ loadBaseMap();
 // Map credits live in Settings > Map credits. OpenStreetMap's licence also asks
 // for them on the map when it first opens; that line fades after five seconds,
 // or as soon as you move the map, as its guidelines allow. In satellite view
-// Esri's credit stays on the map the whole time.
+// Esri's credit has to stay on the map, so at that point it shrinks instead:
+// to one line (cut short if it doesn't fit) on computers, and to an ⓘ button
+// on phones, as Esri's guidelines allow. Tap it to read it all.
 const OSM_COPYRIGHT = 'https://www.openstreetmap.org/copyright';
 const OSM_CREDIT = `© <a href="${OSM_COPYRIGHT}" target="_blank" rel="noopener">OpenStreetMap</a>`;
 const BASE_CREDIT = `${OSM_CREDIT} · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>`;
+const INFO_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v5.5M12 7.5v.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
 const launchCredit = document.body.appendChild(Object.assign(document.createElement('div'), {
   className: 'launch-credit', innerHTML: BASE_CREDIT,
 }));
-let creditFaded = false;
+let creditFaded = false, creditOpen = false, creditTimer, creditHtml;
 function renderCredit() {
   const satellite = !!(ESRI_KEY && layerPrefs.satellite);
-  launchCredit.innerHTML = satellite ? `${ESRI_CREDIT} · ${OSM_CREDIT}` : BASE_CREDIT;
+  const html = satellite
+    ? `<span>${ESRI_CREDIT} · ${OSM_CREDIT}</span><button class="credit-i" type="button" aria-label="Map credits">${INFO_ICON}</button>`
+    : BASE_CREDIT;
+  if (html !== creditHtml) launchCredit.innerHTML = creditHtml = html; // keeps the button's focus
   launchCredit.classList.toggle('is-gone', creditFaded && !satellite);
+  launchCredit.classList.toggle('is-compact', creditFaded && satellite && !creditOpen);
 }
+// The whole credit, for a few seconds: on tapping it, or turning satellite on.
+function openCredit() {
+  creditOpen = true;
+  renderCredit();
+  clearTimeout(creditTimer);
+  creditTimer = setTimeout(() => { creditOpen = false; renderCredit(); }, 6000);
+}
+launchCredit.addEventListener('click', (e) => {
+  if (e.target.closest('a') || !creditFaded) return;
+  if (!creditOpen) return openCredit();
+  creditOpen = false;
+  clearTimeout(creditTimer);
+  renderCredit();
+});
 const fadeLaunchCredit = () => { creditFaded = true; renderCredit(); };
 setTimeout(fadeLaunchCredit, 5000);
 map.once('click', fadeLaunchCredit);
@@ -779,7 +800,10 @@ function togglePanel(which) {
 const closePanels = () => togglePanel(null);
 scrim.addEventListener('click', closePanels);
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !scrim.hidden) closePanels();
+  if (e.key === 'Escape' && !scrim.hidden) {
+    e.preventDefault(); // just the panel: a preview stays open
+    closePanels();
+  }
 });
 
 // Close button and grab handle, added here so a briefly cached older page still gets them.
@@ -1097,7 +1121,10 @@ $('#clearRecent').addEventListener('click', (e) => {
 if (!ESRI_KEY) $('#satSwitch').remove();
 document.querySelectorAll('#keyPanel input[data-layer]').forEach((el) => el.addEventListener('change', () => {
   layerPrefs[el.dataset.layer] = el.checked; store.set('layers', layerPrefs); applyLayerPrefs();
-  if (el.dataset.layer === 'satellite' && el.checked) satelliteChecked = false;
+  if (el.dataset.layer === 'satellite' && el.checked) {
+    satelliteChecked = false;
+    openCredit();
+  }
 }));
 
 // ---------- Map click: info + set start/end ----------
@@ -1790,7 +1817,7 @@ $('#pvNext').addEventListener('click', () => {
 $('#pvClose').addEventListener('click', () => exitPreview());
 $('#pvStart').addEventListener('click', () => startNav());
 document.addEventListener('keydown', (e) => {
-  if (!preview.active) return;
+  if (!preview.active || e.defaultPrevented || !scrim.hidden) return; // not while the map key or Settings is open
   if (e.key === 'ArrowRight') showPreviewStep(preview.i + 1);
   else if (e.key === 'ArrowLeft') showPreviewStep(preview.i - 1);
   else if (e.key === 'Escape') exitPreview();

@@ -307,6 +307,13 @@ body.searching .field input:not(:placeholder-shown) ~ .f-clear { display: grid; 
 .launch-credit.is-gone { opacity: 0; visibility: hidden; transition: opacity .6s, visibility 0s linear .6s; }
 /* Previewing or riding, it sits just above the bottom bar. */
 body.previewing .launch-credit, body.navigating .launch-credit { left: 8px; bottom: calc(var(--bar-h, 0px) + 8px); }
+/* Satellite view's credit, shrunk: one line, cut short to fit between the
+   panel and the map buttons (or in the corner beside the bottom bar). */
+.credit-i { display: none; }
+.launch-credit.is-compact { max-width: calc(100% - 488px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+body.previewing .launch-credit.is-compact, body.navigating .launch-credit.is-compact {
+  bottom: calc(8px + env(safe-area-inset-bottom)); max-width: calc(50% - 236px);
+}
 .pill { border: 0; border-radius: 999px; padding: 10px 16px; background: var(--bg); box-shadow: var(--shadow); font-weight: 600; color: var(--accent); }
 
 .key-panel {
@@ -408,7 +415,9 @@ body.previewing .launch-credit, body.navigating .launch-credit { left: 8px; bott
 /* ---------- Navigation ---------- */
 body.navigating #ui, body.navigating #keyBtn, body.navigating #keyPanel,
 body.navigating #settingsBtn, body.navigating #settingsPanel,
-body.previewing #ui, body.previewing .fabs, body.previewing #keyPanel, body.previewing #settingsPanel { display: none !important; }
+body.previewing #ui, body.previewing #locateBtn, body.previewing #recenterBtn { display: none !important; }
+/* Previewing, the map key and Settings stay to hand, over the bottom bar. */
+body.previewing .key-panel { z-index: 5; }
 body.navigating .fabs { bottom: 150px; }
 body.previewing .nav-dist { display: none; }
 body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
@@ -554,8 +563,18 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
   body.navigating .toast { bottom: 150px; }
   .fabs { right: 10px; bottom: calc(max(var(--sheet-h, 0px), env(safe-area-inset-bottom)) + 16px); transition: opacity .2s; }
   .launch-credit { left: 8px; max-width: calc(100% - 72px); bottom: calc(max(var(--sheet-h, 0px), env(safe-area-inset-bottom)) + 8px); }
+  /* Satellite view's credit, shrunk to an ⓘ button. */
+  .launch-credit.is-compact { max-width: none; padding: 0; background: none; }
+  .launch-credit.is-compact > span { display: none; }
+  .launch-credit.is-compact .credit-i { display: grid; }
+  .credit-i {
+    place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%;
+    background: color-mix(in srgb, var(--bg) 88%, transparent); color: var(--muted); cursor: pointer;
+  }
+  body.previewing .launch-credit.is-compact, body.navigating .launch-credit.is-compact { bottom: calc(var(--bar-h, 0px) + 8px); max-width: none; }
   body.sheet-tall .fabs { opacity: 0; pointer-events: none; }
   body.navigating .fabs { bottom: 150px; }
+  body.previewing .fabs { bottom: calc(var(--bar-h, 0px) + 12px); opacity: 1; pointer-events: auto; }
   /* Map key and Settings: bottom sheets over a light dimmed overlay. */
   .scrim {
     display: block; position: fixed; inset: 0; z-index: 11;
