@@ -63,8 +63,8 @@ routerReady.then(() => navigator.serviceWorker?.register('sw.js')).catch(() => {
 const BASE_MAP = 'https://tiles.openfreemap.org/styles/liberty';
 // Satellite view: Esri's World Imagery, on the free tier of an ArcGIS Location
 // Platform account (2 million tiles a month; past that the tiles stop, nothing
-// is charged). The key is public by design: it only works from this site's
-// address and can only load basemaps. Without a key there's no Satellite switch.
+// is charged). The key is public by design: all it can load is basemaps.
+// Without a key there's no Map/Satellite button.
 const ESRI_KEY = 'AAPTawbga-r2mo3A21u6WxO6KJQ..PK7FmMKa6DsNvIFNRA38IvpZq1lV00PD0P77PfrJvgLe7qNy-NpLJ6tgEA9axp_R08wJwjmRkwaXbLw4UNWQPdlXYmAlPxRKd-RVgdaYOygAYhIZMN2ir6o-q8mRYSDQq-PXC4Pap7zHAMJZhNd73GzNUNjftmeLkmiMn8-sjBlZx0AQIL9VlWnT07Ceh0XRY5AnWykG9LzAf9JgZ65KgIEnOfKNNgZeKzS0BE-ETXZwEVXoS6xxgErISms.AT1_e8CxYpr5';
 const SATELLITE = `https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=${ESRI_KEY}`;
 const ESRI_CREDIT = 'Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> · Esri, Maxar, Earthstar Geographics, and the GIS User Community';
@@ -371,6 +371,7 @@ function applyLayerPrefs() {
     for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', layerPrefs[k] ? 'visible' : 'none');
   }
   document.querySelectorAll('#keyPanel input[data-layer]').forEach((el) => { el.checked = !!layerPrefs[el.dataset.layer]; });
+  renderSatBtn();
   renderCredit();
 }
 
@@ -1118,14 +1119,36 @@ $('#clearRecent').addEventListener('click', (e) => {
   e.currentTarget.textContent = 'Recent searches cleared';
   e.currentTarget.disabled = true;
 });
-if (!ESRI_KEY) $('#satSwitch').remove();
 document.querySelectorAll('#keyPanel input[data-layer]').forEach((el) => el.addEventListener('change', () => {
   layerPrefs[el.dataset.layer] = el.checked; store.set('layers', layerPrefs); applyLayerPrefs();
-  if (el.dataset.layer === 'satellite' && el.checked) {
-    satelliteChecked = false;
-    openCredit();
-  }
 }));
+
+// Map or satellite: a button of its own above the map key's, showing the view
+// it switches to. Built here so a briefly cached older page still gets it.
+const SAT_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><g stroke="currentColor" stroke-linejoin="round"><g transform="rotate(-45 12 12)"><rect x="9" y="9" width="6" height="6" rx="1" fill="none" stroke-width="2"/><path d="M7.5 12H9M15 12h1.5" stroke-width="2"/><rect x="1.5" y="9.5" width="6" height="5" rx=".6" fill="currentColor"/><rect x="16.5" y="9.5" width="6" height="5" rx=".6" fill="currentColor"/></g><path d="M13.5 21.5a8 8 0 0 0 8-8" fill="none" stroke-width="2" stroke-linecap="round"/></g></svg>';
+const MAP_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 4 3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5L9 4Zm0 0v13.5m6-11V20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+$('#satSwitch')?.remove(); // an older page has it in the map key
+if (ESRI_KEY) {
+  $('#keyBtn').insertAdjacentHTML('beforebegin', '<button id="satBtn" class="fab" type="button"></button>');
+  $('#satBtn').addEventListener('click', () => {
+    layerPrefs.satellite = !layerPrefs.satellite;
+    store.set('layers', layerPrefs);
+    applyLayerPrefs();
+    if (layerPrefs.satellite) {
+      satelliteChecked = false;
+      openCredit();
+    }
+  });
+  renderSatBtn();
+}
+function renderSatBtn() {
+  const btn = $('#satBtn');
+  if (!btn) return;
+  const on = !!layerPrefs.satellite;
+  btn.innerHTML = on ? MAP_ICON : SAT_ICON;
+  btn.setAttribute('aria-label', on ? 'Show the map' : 'Show satellite view');
+  btn.title = on ? 'Map' : 'Satellite';
+}
 
 // ---------- Map click: info + set start/end ----------
 const popup = new maplibregl.Popup({ closeButton: false, maxWidth: '280px', offset: 8 });
@@ -1903,13 +1926,20 @@ function endSheetDrag(e) {
   setSnap(name);
 }
 window.addEventListener('resize', () => setSnap(sheetSnap));
-// Phones: keep the map buttons sitting just above the bottom sheet.
-new ResizeObserver(() => {
-  const h = $('#sheet').hidden || window.innerWidth > 760 ? 0 : $('#sheet').offsetHeight;
+// Phones: keep the map buttons sitting just above the bottom sheet. They stack
+// up the right-hand side; where that would run into the planner they line up
+// in a row instead, and pulled up high the sheet leaves no room for them at all.
+const fabsObserver = new ResizeObserver(() => {
+  const phone = window.innerWidth <= 760;
+  const h = $('#sheet').hidden || !phone ? 0 : $('#sheet').offsetHeight;
   document.body.style.setProperty('--sheet-h', h + 'px');
-  // Pulled up high, the sheet leaves no room for them above it.
-  document.body.classList.toggle('sheet-tall', h > window.innerHeight * 0.6);
-}).observe($('#sheet'));
+  const room = phone ? window.innerHeight - h - $('#planner').getBoundingClientRect().bottom : Infinity;
+  const n = [...$('.fabs').children].filter((b) => !b.hidden && getComputedStyle(b).display !== 'none').length;
+  document.body.classList.toggle('fabs-row', room < n * 54 + 14);
+  document.body.classList.toggle('sheet-tall', room < 68);
+});
+fabsObserver.observe($('#sheet'));
+fabsObserver.observe($('#planner'));
 // Previewing and riding: the map credit sits above their bottom bar.
 const barObserver = new ResizeObserver(() => {
   document.body.style.setProperty('--bar-h', Math.max($('#previewBar').offsetHeight, $('#navBottom').offsetHeight) + 'px');

@@ -413,7 +413,7 @@ body.previewing .launch-credit.is-compact, body.navigating .launch-credit.is-com
 .fb-send:disabled { opacity: .7; }
 
 /* ---------- Navigation ---------- */
-body.navigating #ui, body.navigating #keyBtn, body.navigating #keyPanel,
+body.navigating #ui, body.navigating #satBtn, body.navigating #keyBtn, body.navigating #keyPanel,
 body.navigating #settingsBtn, body.navigating #settingsPanel,
 body.previewing #ui, body.previewing #locateBtn, body.previewing #recenterBtn { display: none !important; }
 /* Previewing, the map key and Settings stay to hand, over the bottom bar. */
@@ -572,6 +572,8 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
     background: color-mix(in srgb, var(--bg) 88%, transparent); color: var(--muted); cursor: pointer;
   }
   body.previewing .launch-credit.is-compact, body.navigating .launch-credit.is-compact { bottom: calc(var(--bar-h, 0px) + 8px); max-width: none; }
+  body.fabs-row:not(.previewing, .navigating) .fabs { flex-direction: row; align-items: center; }
+  body.fabs-row:not(.previewing, .navigating) .launch-credit:not(.is-compact) { bottom: calc(max(var(--sheet-h, 0px), env(safe-area-inset-bottom)) + 68px); }
   body.sheet-tall .fabs { opacity: 0; pointer-events: none; }
   body.navigating .fabs { bottom: 150px; }
   body.previewing .fabs { bottom: calc(var(--bar-h, 0px) + 12px); opacity: 1; pointer-events: auto; }
