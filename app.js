@@ -1783,6 +1783,12 @@ new ResizeObserver(() => {
   // Pulled up high, the sheet leaves no room for them above it.
   document.body.classList.toggle('sheet-tall', h > window.innerHeight * 0.6);
 }).observe($('#sheet'));
+// Previewing and riding: the map credit sits above their bottom bar.
+const barObserver = new ResizeObserver(() => {
+  document.body.style.setProperty('--bar-h', Math.max($('#previewBar').offsetHeight, $('#navBottom').offsetHeight) + 'px');
+});
+barObserver.observe($('#previewBar'));
+barObserver.observe($('#navBottom'));
 
 // ---------- Navigation ----------
 const nav = {

@@ -305,6 +305,8 @@ body.searching .field input:not(:placeholder-shown) ~ .f-clear { display: grid; 
 }
 .launch-credit a { color: inherit; }
 .launch-credit.is-gone { opacity: 0; visibility: hidden; transition: opacity .6s, visibility 0s linear .6s; }
+/* Previewing or riding, it sits just above the bottom bar. */
+body.previewing .launch-credit, body.navigating .launch-credit { left: 8px; bottom: calc(var(--bar-h, 0px) + 8px); }
 .pill { border: 0; border-radius: 999px; padding: 10px 16px; background: var(--bg); box-shadow: var(--shadow); font-weight: 600; color: var(--accent); }
 
 .key-panel {
