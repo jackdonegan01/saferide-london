@@ -387,7 +387,23 @@ body.previewing .launch-credit, body.navigating .launch-credit { left: 8px; bott
 .panel-btn { width: 100%; margin-top: 4px; color: var(--ink); font-size: 14px; text-decoration: none; }
 .panel-btn:disabled { color: var(--muted); }
 .report-route { margin: 0; padding: 12px 16px 4px; text-align: center; font-size: 13px; }
-.report-route a { color: var(--muted); }
+.report-route a, .report-route button { color: var(--muted); }
+.report-route button { padding: 0; border: 0; background: none; font: inherit; text-decoration: underline; cursor: pointer; }
+/* Settings > Send feedback */
+.fb-label { display: block; margin: 12px 0 6px; font-size: 13px; font-weight: 600; }
+.fb-label small { font-size: inherit; font-weight: 400; color: var(--muted); }
+.feedback textarea, .feedback input[type="email"] {
+  display: block; width: 100%; padding: 10px 12px; border: 1.5px solid transparent; border-radius: 10px;
+  background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; /* 16px: iPhones don't zoom in */
+}
+.feedback textarea { min-height: 120px; resize: vertical; }
+.feedback textarea:focus, .feedback input[type="email"]:focus { outline: 0; border-color: var(--accent); }
+.fb-route { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; font-size: 15px; cursor: pointer; }
+.fb-route small { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.fb-note { margin: 12px 0; font-size: 12px; color: var(--muted); }
+.fb-error { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--danger); }
+.fb-send { width: 100%; }
+.fb-send:disabled { opacity: .7; }
 
 /* ---------- Navigation ---------- */
 body.navigating #ui, body.navigating #keyBtn, body.navigating #keyPanel,

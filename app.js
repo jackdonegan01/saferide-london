@@ -849,8 +849,13 @@ for (const b of document.querySelectorAll('[data-theme-pref]')) {
 }
 renderThemePref();
 
-// Settings > Privacy and Report a problem, as menu rows. Privacy opens as a
-// page of its own inside the panel; reporting goes to a public GitHub issue.
+// Settings > Privacy and Send feedback, as menu rows. Privacy opens as a page
+// of its own inside the panel, and so does Send feedback, which emails the app's
+// maker through Web3Forms (free, 250 messages a month). Its key is public by
+// design: all it can do is email that one address. Without a key, problems are
+// reported as public GitHub issues instead.
+const FEEDBACK_KEY = '';
+const FEEDBACK_API = 'https://api.web3forms.com/submit';
 const ISSUES = 'https://github.com/jackdonegan01/saferide-london/issues/new';
 function issueUrl(title, body) {
   return `${ISSUES}?${new URLSearchParams({ title, body: `${body}\n\n**Device:** ${navigator.userAgent}` })}`;
@@ -861,11 +866,30 @@ $('#settingsPanel').insertAdjacentHTML('beforeend', `
     <button class="menu-row" type="button" data-page="voicePage"><span>Voice<small id="voiceSummary"></small></span>${MENU_ICON('M9 5l7 7-7 7')}</button>
     <button class="menu-row" type="button" data-page="permPage"><span>Location & compass<small id="permSummary"></small></span>${MENU_ICON('M9 5l7 7-7 7')}</button>
     <button class="menu-row" type="button" data-page="privacyPage"><span>Privacy</span>${MENU_ICON('M9 5l7 7-7 7')}</button>
-    <button class="menu-row" type="button" data-page="creditsPage"><span>Map credits</span>${MENU_ICON('M9 5l7 7-7 7')}</button>
+    <button class="menu-row" type="button" data-page="creditsPage"><span>Map credits</span>${MENU_ICON('M9 5l7 7-7 7')}</button>${FEEDBACK_KEY ? `
+    <button class="menu-row" type="button" data-page="feedbackPage"><span>Send feedback<small>Ideas, problems, or a route that went somewhere odd</small></span>${MENU_ICON('M9 5l7 7-7 7')}</button>` : `
     <a class="menu-row" id="reportGeneral" target="_blank" rel="noopener"
       href="${esc(issueUrl('', '**What happened?**\n\n\n**Where?** (a street, junction or route name)\n'))}">
       <span>Report a problem<small>On GitHub: needs a free account, and reports are public</small></span>${MENU_ICON('M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5')}
-    </a>
+    </a>`}
+  </div>
+  <div class="panel-page" id="feedbackPage" hidden>
+    <button class="page-back" type="button">${MENU_ICON('M15 5l-7 7 7 7')}Settings</button>
+    <h2>Send feedback</h2>
+    <p class="page-intro">An idea, something that didn't work, or a route that went somewhere odd: it goes straight to the person who made the app.</p>
+    <form class="feedback" id="feedbackForm" novalidate>
+      <label class="fb-label" for="fbMessage">Message</label>
+      <textarea id="fbMessage" rows="5"></textarea>
+      <label class="fb-label" for="fbEmail">Your email <small>if you'd like a reply</small></label>
+      <input id="fbEmail" type="email" autocomplete="email" autocapitalize="off" spellcheck="false">
+      <label class="fb-route" id="fbRouteRow" hidden>
+        <span>Include the route on screen<small id="fbRouteName"></small></span>
+        <input class="toggle" type="checkbox" role="switch" id="fbRoute">
+      </label>
+      <p class="fb-note">Your browser and screen size are sent too, to help track down problems.</p>
+      <p class="fb-error" id="fbError" role="alert" hidden></p>
+      <button class="btn btn-primary fb-send" id="fbSend" type="submit">Send</button>
+    </form>
   </div>
   <div class="panel-page" id="voicePage" hidden>
     <button class="page-back" type="button">${MENU_ICON('M15 5l-7 7 7 7')}Settings</button>
@@ -901,7 +925,8 @@ $('#settingsPanel').insertAdjacentHTML('beforeend', `
         <li><b>Search</b> happens on your phone. Postcodes you type go to postcodes.io. House numbers, and anything searched before the place list has downloaded, go to Photon (komoot), as does a point you drop on the map in that case.</li>
         <li><b>Routes</b> are planned on your phone. Only if that can't be done (say the street map hasn't downloaded yet) do your start, destination and the points between go to the OSRM routing server (FOSSGIS), or BRouter as a backup.</li>
         <li><b>Map:</b> the area you're looking at loads from OpenFreeMap${ESRI_KEY ? ' (and from Esri, in satellite view)' : ''}, and the elevation chart from AWS terrain tiles (or Open-Meteo).</li>
-        <li><b>The app itself</b> loads from GitHub Pages, and its map software from unpkg.</li>
+        <li><b>The app itself</b> loads from GitHub Pages, and its map software from unpkg.</li>${FEEDBACK_KEY ? `
+        <li><b>Feedback</b> you send goes by email through Web3Forms, with your browser type and, if you choose, the route on screen.</li>` : ''}
       </ul>
       <p>Your location only leaves the phone as the start of a route that one of those routing servers has to plan, including when a route is replanned because you've gone off it.</p>
       <button class="btn btn-ghost panel-btn" id="clearRecent" type="button">Clear recent searches</button>
@@ -931,6 +956,7 @@ function showSettingsPage(id) {
   for (const page of panel.querySelectorAll('.panel-page')) page.hidden = page.id !== id;
   panel.scrollTop = 0;
   if (id === 'voicePage') renderVoices(); // voices can change while the app is open
+  if (id === 'feedbackPage') renderFeedbackRoute();
   (id ? $(`#${id} .page-back`) : panel.querySelector(`[data-page="${from}"]`))?.focus();
 }
 function openSettingsPage(id) {
@@ -939,6 +965,68 @@ function openSettingsPage(id) {
 }
 for (const row of document.querySelectorAll('#settingsPanel [data-page]')) row.addEventListener('click', () => showSettingsPage(row.dataset.page));
 for (const back of document.querySelectorAll('#settingsPanel .page-back')) back.addEventListener('click', () => showSettingsPage(null));
+
+// Settings > Send feedback. The route on screen goes with it only if switched
+// on: it's off from Settings, and on from the route's "Report a problem".
+function renderFeedbackRoute(withRoute = false) {
+  const hasRoute = document.body.classList.contains('has-route');
+  $('#fbRouteRow').hidden = !hasRoute;
+  $('#fbRoute').checked = hasRoute && withRoute;
+  if (hasRoute) {
+    const r = routeInWords();
+    $('#fbRouteName').textContent = `${r.from} → ${r.to}`;
+  }
+  $('#fbError').hidden = true;
+}
+function openFeedback(withRoute) {
+  openSettingsPage('feedbackPage');
+  renderFeedbackRoute(withRoute);
+}
+$('#feedbackForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fail = (msg, field) => {
+    $('#fbError').textContent = msg;
+    $('#fbError').hidden = false;
+    field?.focus();
+  };
+  const message = $('#fbMessage').value.trim();
+  const email = $('#fbEmail').value.trim();
+  if (!message) return fail('Write a message first.', $('#fbMessage'));
+  if (email && !$('#fbEmail').checkValidity()) return fail("That email address doesn't look right.", $('#fbEmail'));
+  const r = !$('#fbRouteRow').hidden && $('#fbRoute').checked ? routeInWords() : null;
+  const send = $('#fbSend');
+  send.disabled = true;
+  send.textContent = 'Sending…';
+  $('#fbError').hidden = true;
+  try {
+    const res = await fetch(FEEDBACK_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        access_key: FEEDBACK_KEY,
+        subject: `SafeRide feedback${r ? `: ${r.from} to ${r.to}` : ''}`,
+        from_name: 'SafeRide London',
+        ...(email && { email }), // the reply-to address
+        Message: message,
+        ...(r && { Route: `${r.from} → ${r.to} · ${r.how}`, 'Route link': location.href }),
+        Browser: navigator.userAgent,
+        Screen: `${innerWidth} × ${innerHeight}, ${theme} mode`,
+      }),
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok || !out.success) throw new Error(out.message || `HTTP ${res.status}`);
+    $('#feedbackForm').reset();
+    closePanels();
+    toast('Thanks! Your feedback has been sent.');
+  } catch {
+    fail(navigator.onLine
+      ? "Couldn't send that just now. Please try again in a minute."
+      : "You're offline. Your message will stay here until you have signal.");
+  } finally {
+    send.disabled = false;
+    send.textContent = 'Send';
+  }
+});
 
 // Settings > Voice: hear the device's English voices and pick one for directions.
 const VOICE_SAMPLE = 'In 100 metres, turn right onto CS3';
@@ -1429,11 +1517,14 @@ $('#sheetHandle').insertAdjacentHTML('afterend', `
     <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
   </button>`);
 $('#routeClose').addEventListener('click', closeRoute);
-// "Report a problem with this route", after the step list.
-$('#steps').insertAdjacentHTML('afterend', `<p id="reportRoute" class="report-route" hidden>
-  <a target="_blank" rel="noopener" href="${ISSUES}">Report a problem with this route</a></p>`);
-// Filled in on tap, so it has the latest place names (dropped pins get theirs late).
-$('#reportRoute a').addEventListener('click', (e) => { e.currentTarget.href = routeIssueUrl(); });
+// "Report a problem with this route", after the step list: Send feedback with
+// the route switched on, or without a feedback key, a GitHub issue.
+$('#steps').insertAdjacentHTML('afterend', `<p id="reportRoute" class="report-route" hidden>${FEEDBACK_KEY
+  ? '<button type="button">Report a problem with this route</button>'
+  : `<a target="_blank" rel="noopener" href="${ISSUES}">Report a problem with this route</a>`}</p>`);
+// The issue link is filled in on tap, so it has the latest place names (dropped pins get theirs late).
+if (FEEDBACK_KEY) $('#reportRoute button').addEventListener('click', () => openFeedback(true));
+else $('#reportRoute a').addEventListener('click', (e) => { e.currentTarget.href = routeIssueUrl(); });
 $('#previewBtn').addEventListener('click', () => startPreview(0));
 
 const ARROW = (angle, size = 20) => {
@@ -1477,17 +1568,26 @@ function renderSummary(route) {
   loadElevation(route);
 }
 
-// A prefilled issue for the route on screen: its ends, settings and link.
-function routeIssueUrl() {
+// The route on screen in words: its ends, and how it was asked for.
+function routeInWords() {
   const name = (w) => (state[w].current ? 'My location' : state[w].label);
   const avoid = [state.avoidParks && 'parks', state.avoidShared && 'shared paths', state.avoidCanals && 'canals'].filter(Boolean);
+  return {
+    from: name('from'),
+    to: name('to'),
+    how: `${state.mode[0].toUpperCase() + state.mode.slice(1)}${avoid.length ? ` · avoiding ${avoid.join(', ')}` : ''}`,
+  };
+}
+// A prefilled issue for the route on screen: its ends, settings and link.
+function routeIssueUrl() {
+  const r = routeInWords();
   const body = [
     "**What's wrong with this route?** (which step, and what you'd expect instead)", '', '',
-    `**Route:** ${name('from')} → ${name('to')} · ${state.mode[0].toUpperCase() + state.mode.slice(1)}${avoid.length ? ` · avoiding ${avoid.join(', ')}` : ''}`,
+    `**Route:** ${r.from} → ${r.to} · ${r.how}`,
     `**Link:** ${location.href}`,
     '_Issues are public, and the link shows where the route starts and ends. Delete it if you\'d rather not share that._',
   ].join('\n');
-  return issueUrl(`Route problem: ${name('from')} to ${name('to')}`, body);
+  return issueUrl(`Route problem: ${r.from} to ${r.to}`, body);
 }
 
 // ---------- Elevation profile ----------
