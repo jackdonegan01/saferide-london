@@ -65,7 +65,7 @@ const BASE_MAP = 'https://tiles.openfreemap.org/styles/liberty';
 // Platform account (2 million tiles a month; past that the tiles stop, nothing
 // is charged). The key is public by design: it only works from this site's
 // address and can only load basemaps. Without a key there's no Satellite switch.
-const ESRI_KEY = '';
+const ESRI_KEY = 'AAPTaHjlkSGpSLD4EYIMcByBEBw..QGJA-1YtZHzHswu8_T0DBQu2VVNs3QjcqYNh3tXZZXR3lwgYAw73Hwcj2Flch1FqU9POklksozPSrBh8iKoHnZQ9zromjcHrREdPTRHOKgUk7MIPTBHg0Sdg8DAR8cF_mXEm3knix8Lb5dSEaJncs7meuQljuwrP3Zz2dVAcGYfyy6P_ne0rshCmN-oj6rtBSDxi_RSqJwGAQng_J1YEdsFOB7panM2owoiP61Xhu8dstFKhHQD-wQJUArw.AT1_e8CxYpr5';
 const SATELLITE = `https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=${ESRI_KEY}`;
 const ESRI_CREDIT = 'Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> · Esri, Maxar, Earthstar Geographics, and the GIS User Community';
 const THEMES = {
