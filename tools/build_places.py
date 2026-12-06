@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Build data/places.json from OpenStreetMap: the places in London you can
-search for on the phone. That's neighbourhoods, stations, parks, attractions,
-schools, hospitals, cafés, pubs, shops, named buildings and every named
-street (one entry per stretch, not per piece of road).
+search for on the phone. That's neighbourhoods, stations, airports, parks,
+attractions, schools, hospitals, cafés, pubs, shops, offices, named
+buildings and estates, every named street, river and canal (one entry per
+stretch, not per piece of road).
 
 Each place has a name, a point, the kind of place (for its icon), how
 notable it is (for ranking), and a line saying where it is ("Praed Street,
-Paddington, W2").
+Paddington, W2"). Its other names (official, alternative, its branch) are
+kept too, for searching: "IKEA" in Wembley is "IKEA Wembley" officially.
 
 Usage:  python3 tools/build_places.py [path/to/greater-london.osm.pbf]
 Needs pyosmium:  pip install osmium
@@ -33,10 +35,27 @@ STREETS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassifie
            "living_street", "pedestrian", "service", "road", "cycleway", "footway", "path",
            "bridleway", "track", "trunk_link", "primary_link", "secondary_link", "tertiary_link"}
 MAIN_ROADS = {"trunk", "primary", "secondary"}
+WATERWAYS = {"river", "canal", "stream"}
+BIG_WATERWAYS = {"river", "canal"}
+# Other names a place goes by, for searching. Not old names: a shop's
+# old_name is often the shop that was there before.
+ALIASES = ("official_name", "alt_name", "short_name", "loc_name", "branch")
+# Named things that aren't places anyone heads for.
+SKIP_AMENITY = {"parking", "parking_space", "parking_entrance", "bicycle_parking", "motorcycle_parking",
+                "charging_station", "parcel_locker", "vending_machine", "waste_basket", "waste_disposal",
+                "bench", "telephone", "post_box", "atm", "drinking_water", "shelter", "grit_bin", "clock",
+                "letter_box", "car_sharing", "taxi", "loading_dock", "compressed_air", "recycling",
+                "bicycle_wash", "water_point", "lounger", "hunting_stand", "toilets"}
+SKIP_LEISURE = {"picnic_table", "outdoor_seating", "fitness_station", "slipway", "firepit", "bleachers",
+                "swimming_area", "track"}
+SMALL_BUILDINGS = {"house", "detached", "semidetached_house", "terrace", "bungalow", "garage", "garages",
+                   "shed", "hut", "cabin", "roof", "carport", "greenhouse", "static_caravan", "construction"}
 
 
 def classify(t):
-    """(kind, how notable 1-5) for a named feature worth finding, or None."""
+    """(kind, how notable 0-5) for a named feature worth finding, or None.
+    The last few, found only by their building or land use, are "weak": they
+    give way to anything else of the same name nearby (a museum's building)."""
     place, rail, am, shop = t.get("place"), t.get("railway"), t.get("amenity"), t.get("shop")
     tour, leis, hist = t.get("tourism"), t.get("leisure"), t.get("historic")
     if place in ("town", "suburb", "borough", "quarter", "village"):
@@ -45,6 +64,10 @@ def classify(t):
         return "area", 4
     if place == "locality":
         return "area", 2
+    if t.get("aeroway") == "aerodrome":
+        return "pin", 5
+    if t.get("aeroway") == "terminal":
+        return "pin", 3
     rails = any(t.get(k) == "yes" for k in ("train", "subway", "light_rail", "tram"))
     if rail in ("station", "halt") or (t.get("public_transport") == "station" and rails):
         return "train", 5
@@ -87,7 +110,45 @@ def classify(t):
     if hist == "building" or am in ("place_of_worship", "community_centre", "townhall", "police", "fire_station",
                                     "post_office", "courthouse", "social_centre", "music_school"):
         return "pin", 1
-    return None  # plain named buildings, offices, bus stops and the like aren't searched for
+    if t.get("office") == "diplomatic":
+        return "pin", 2
+    if t.get("office") or t.get("club") or (am and am not in SKIP_AMENITY):
+        return "pin", 1
+    if t.get("healthcare"):
+        return "health", 1
+    if t.get("craft"):
+        return "shop", 1
+    if hist == "memorial" or tour in ("artwork", "picnic_site", "camp_site"):
+        return "museum", 1
+    if leis and leis not in SKIP_LEISURE:
+        return ("park" if leis in ("playground", "pitch", "dog_park") else "pin"), 1
+    if t.get("landuse") == "residential":
+        return "area", 1, "weak"  # an estate
+    if t.get("landuse") in ("commercial", "industrial"):
+        return "pin", 1, "weak"  # a business park, an industrial estate
+    if t.get("building") and t["building"] not in SMALL_BUILDINGS:
+        return "pin", 0, "weak"
+    return None  # houses, bus stops, car parks and the like aren't searched for
+
+
+def names(t):
+    """The name to show, and the place's other names to search by. A shop's
+    name with its official name or branch shows which one it is ("IKEA
+    Wembley")."""
+    name = t["name"].strip()
+    official, branch = t.get("official_name", "").strip(), t.get("branch", "").strip()
+    shown = name
+    if official.lower().startswith(name.lower() + " ") and len(official) <= 40:
+        shown = official
+    elif branch and branch.lower() not in name.lower():
+        shown = f"{name} {branch}"
+    also = []
+    for k in ALIASES:
+        for v in t.get(k, "").split(";"):
+            v = v.strip()
+            if v and v.lower() not in shown.lower() and v not in also:
+                also.append(v)
+    return shown, ";".join(also)
 
 
 def where(t):
@@ -102,7 +163,7 @@ def outward(t):
 
 
 def read(path):
-    places, street_ways, areas = [], [], []
+    places, street_ways, water_ways, areas = [], [], [], []
     fp = osmium.FileProcessor(path).with_areas().with_filter(osmium.filter.KeyFilter("name"))
     for o in fp:
         t = {tag.k: tag.v for tag in o.tags}
@@ -110,11 +171,15 @@ def read(path):
         if o.is_relation():
             continue
         if o.is_way():
-            if t.get("highway") in STREETS:
+            lines = (street_ways, t["highway"]) if t.get("highway") in STREETS else \
+                (water_ways, t["waterway"]) if t.get("waterway") in WATERWAYS else None
+            if lines:
                 pts = [(n.location.lon, n.location.lat) for n in o.nodes if n.location.valid()]
                 if pts:
-                    street_ways.append((name, t["highway"], pts))
+                    lines[0].append((name, lines[1], pts))
             continue
+        if name.isdigit():
+            continue  # a house number in the name field
         c = classify(t)
         if o.is_node():
             pt, size = (o.location.lon, o.location.lat), 0
@@ -128,14 +193,15 @@ def read(path):
         if t.get("place") in AREA_PLACES:
             areas.append((name, pt, t["place"] in ("town", "suburb", "quarter", "village")))
         if c:
-            kind, rank = c
+            kind, rank, *weak = c
             if kind == "park" and size > 200000:
                 rank = 4
             elif kind == "park" and size > 20000:
                 rank = 3
-            places.append({"name": name, "pt": pt, "kind": kind, "rank": rank,
+            shown, also = names(t)
+            places.append({"name": shown, "also": also, "pt": pt, "kind": kind, "rank": rank, "weak": bool(weak),
                            "street": where(t), "pc": outward(t)})
-    return places, street_ways, areas
+    return places, street_ways, water_ways, areas
 
 
 def centroid(rings):
@@ -166,11 +232,12 @@ def metres(p, q):
     return math.hypot((p[0] - q[0]) * KX, (p[1] - q[1]) * KY)
 
 
-def streets(street_ways):
-    """One entry per stretch of a named street: pieces with the same name that
-    meet, or come within ~200 m of each other, are one."""
+def stretches(ways, kind, big):
+    """One entry per stretch of a named street (or river): pieces with the
+    same name that meet, or come within ~200 m of each other, are one. Long
+    ones, and main roads (or rivers and canals: `big`), rank higher."""
     CELL = 200
-    parent = list(range(len(street_ways)))
+    parent = list(range(len(ways)))
 
     def find(i):
         while parent[i] != i:
@@ -179,7 +246,7 @@ def streets(street_ways):
         return i
 
     seen = {}
-    for i, (name, _, pts) in enumerate(street_ways):
+    for i, (name, _, pts) in enumerate(ways):
         for lon, lat in pts:
             key = (name, int((lon - LON0) * KX // CELL), int((lat - LAT0) * KY // CELL))
             if key in seen:
@@ -187,19 +254,20 @@ def streets(street_ways):
             else:
                 seen[key] = i
     groups = defaultdict(list)
-    for i in range(len(street_ways)):
+    for i in range(len(ways)):
         groups[find(i)].append(i)
 
     out = []
     for members in groups.values():
-        name = street_ways[members[0]][0]
-        pts = [p for i in members for p in street_ways[i][2]]
-        length = sum(metres(a, b) for i in members for a, b in zip(street_ways[i][2], street_ways[i][2][1:]))
+        name = ways[members[0]][0]
+        pts = [p for i in members for p in ways[i][2]]
+        length = sum(metres(a, b) for i in members for a, b in zip(ways[i][2], ways[i][2][1:]))
         mid = (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
         pt = min(pts, key=lambda p: metres(p, mid))  # a point actually on the street
-        main = any(street_ways[i][1] in MAIN_ROADS for i in members)
+        main = any(ways[i][1] in big for i in members)
         rank = (3 if length > 1500 else 2 if length > 400 else 1) + (1 if main else 0)
-        out.append({"name": name, "pt": pt, "kind": "road", "rank": rank, "street": "", "pc": ""})
+        out.append({"name": name, "also": "", "pt": pt, "kind": kind, "rank": rank, "weak": False,
+                    "street": "", "pc": ""})
     return out
 
 
@@ -224,26 +292,29 @@ def label_areas(places, areas):
 def dedupe(places):
     """A station is often mapped three times (a point, its outline, a
     transport stop); keep the most notable of same-named places of a kind
-    within ~200 m of each other."""
-    keep = {}
-    for p in sorted(places, key=lambda p: -p["rank"]):
+    within ~200 m of each other. A weak one (a building, say) goes if
+    anything nearby has its name: a museum's building is the museum."""
+    keep, named = {}, set()
+    for p in sorted(places, key=lambda p: (p["weak"], -p["rank"])):
         x, y = (p["pt"][0] - LON0) * KX, (p["pt"][1] - LAT0) * KY
-        key = (p["name"].lower(), p["kind"])
-        near = [(key, int(x // 200) + i, int(y // 200) + j) for i in (-1, 0, 1) for j in (-1, 0, 1)]
-        if any(k in keep for k in near):
+        name, cx, cy = p["name"].lower(), int(x // 200), int(y // 200)
+        near = [(cx + i, cy + j) for i in (-1, 0, 1) for j in (-1, 0, 1)]
+        if any((name, p["kind"], c) in keep for c in near) or (p["weak"] and any((name, c) in named for c in near)):
             continue
-        keep[(key, int(x // 200), int(y // 200))] = p
+        keep[(name, p["kind"], (cx, cy))] = p
+        named.add((name, (cx, cy)))
     return list(keep.values())
 
 
 def build(path):
-    places, street_ways, areas = read(path)
-    places = dedupe(places + streets(street_ways))
+    places, street_ways, water_ways, areas = read(path)
+    places = dedupe(places + stretches(street_ways, "road", MAIN_ROADS) + stretches(water_ways, "pin", BIG_WATERWAYS))
     label_areas(places, areas)
 
     # Stored a column at a time, nearby places next to each other (so their
     # coordinates are small steps), with the streets, neighbourhoods and
-    # postcode districts of the "where is it" lines in a shared word list.
+    # postcode districts of the "where is it" lines in a shared word list. The
+    # few places with other names have them in `also`: [index, "name;name", …].
     q = lambda p: (round((p["pt"][0] - LON0) * SCALE), round((p["pt"][1] - LAT0) * SCALE))
     places.sort(key=lambda p: morton(q(p)[0] + 2 ** 21, q(p)[1] + 2 ** 21))
     words, word_ix = [""], {"": 0}
@@ -254,9 +325,11 @@ def build(path):
             words.append(w)
         return word_ix[w]
 
-    names, xy, kinds, where_, px, py = [], [], [], [], 0, 0
+    names, also, xy, kinds, where_, px, py = [], [], [], [], [], 0, 0
     for p in places:
         x, y = q(p)
+        if p["also"]:
+            also += [len(names), p["also"]]
         names.append(p["name"])
         xy += [x - px, y - py]
         px, py = x, y
@@ -267,7 +340,7 @@ def build(path):
                 parts.append(w)
         where_.append([word(w) for w in parts] if len(parts) > 1 else word(parts[0]) if parts else 0)
     return {"built": date.today().isoformat(), "origin": [LON0, LAT0], "scale": SCALE, "kinds": KINDS,
-            "names": names, "xy": xy, "kind": kinds, "where": where_, "words": words}
+            "names": names, "also": also, "xy": xy, "kind": kinds, "where": where_, "words": words}
 
 
 def main():
