@@ -886,12 +886,14 @@ function issueUrl(title, body) {
   return `${ISSUES}?${new URLSearchParams({ title, body: `${body}\n\n**Device:** ${navigator.userAgent}` })}`;
 }
 const MENU_ICON = (d) => `<svg class="menu-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-// The buttons the Add to Home Screen steps mention, drawn small in the text.
-const GUIDE_ICON = (svg) => `<span class="guide-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16">${svg}</svg></span>`;
-const DOTS = (vertical) => [6, 12, 18].map((v) => `<circle cx="${vertical ? 12 : v}" cy="${vertical ? v : 12}" r="1.8" fill="currentColor"/>`).join('');
-const SHARE_ICON = GUIDE_ICON('<path d="M12 3.5v11M8 7.5l4-4 4 4M8.5 10.5H7a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>');
-const ADD_ICON = GUIDE_ICON('<rect x="4" y="4" width="16" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8.5v7M8.5 12h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>');
-const LINES_ICON = GUIDE_ICON('<path d="M5 7h14M5 12h14M5 17h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>');
+// Add to Home Screen: each step a row with its number, what to tap, a line
+// more, and the button to look for (or, last, SafeRide's own icon).
+const HOWTO_ICON = (svg) => `<span class="howto-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22">${svg}</svg></span>`;
+const HOWTO_APP = '<span class="howto-icon is-app" aria-hidden="true"><img src="icons/apple-touch-icon.png" alt="" width="40" height="40"></span>';
+const HOWTO_STEP = (n, what, more, icon) => `<li class="howto-step"><span class="howto-n" aria-hidden="true">${n}</span><span><b>${what}</b><small>${more}</small></span>${icon}</li>`;
+const DOTS = (vertical) => [6, 12, 18].map((v) => `<circle cx="${vertical ? 12 : v}" cy="${vertical ? v : 12}" r="1.9" fill="currentColor"/>`).join('');
+const ADD_ICON = '<rect x="4" y="4" width="16" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8.5v7M8.5 12h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
+const INSTALL_ICON = '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7.5v6M9.5 11 12 13.5l2.5-2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>';
 $('#settingsPanel').insertAdjacentHTML('beforeend', `
   <div class="menu">${STANDALONE ? '' : `
     <button class="menu-row" type="button" data-page="homePage"><span>Add to Home Screen<small>Opens full screen, like an app</small></span>${MENU_ICON('M9 5l7 7-7 7')}</button>`}
@@ -926,25 +928,33 @@ $('#settingsPanel').insertAdjacentHTML('beforeend', `
   <div class="panel-page" id="homePage" hidden>
     <button class="page-back" type="button">${MENU_ICON('M15 5l-7 7 7 7')}Settings</button>
     <h2>Add to Home Screen</h2>
-    <p class="page-intro">SafeRide then opens from its own icon, full screen like an app, with no address bar taking up the map.</p>
+    <p class="page-intro">Open SafeRide from its own icon, full screen like an app, with no address bar over the map.</p>${IS_IOS || IS_ANDROID ? '' : `
+    <p class="howto-tip">On a computer? Open <b>${esc(location.host + location.pathname)}</b> on your phone and follow these steps there.</p>`}
     <button class="btn btn-primary panel-cta" id="installBtn" type="button" hidden>${IS_ANDROID ? 'Add SafeRide to your Home Screen' : 'Install SafeRide'}</button>
     <div class="modes os-modes" role="radiogroup" aria-label="Phone">
       <button type="button" role="radio" data-os="ios">iPhone</button>
       <button type="button" role="radio" data-os="android">Android</button>
     </div>
-    <ol class="guide" data-os="ios">
-      <li>In Safari, tap ${GUIDE_ICON(DOTS(false))} next to the address bar, then <b>Share</b>. On older iPhones, tap ${SHARE_ICON} at the bottom of the screen instead.</li>
-      <li>Scroll down and tap ${ADD_ICON} <b>Add to Home Screen</b>. Not there? Tap <b>Edit Actions</b> at the very bottom to add it.</li>
-      <li>If you see <b>Open as Web App</b>, leave it on. Then tap <b>Add</b>.</li>
-    </ol>
-    <p class="guide-note" data-os="ios">In Chrome, tap ${SHARE_ICON} in the address bar, then <b>Add to Home Screen</b>. On the Home Screen, SafeRide keeps its own settings, apart from the browser's, so choose your voice and the rest again there.</p>
-    <ol class="guide" data-os="android" hidden>
-      <li>In Chrome, tap ${GUIDE_ICON(DOTS(true))} at the top right.</li>
-      <li>Tap <b>Add to Home screen</b>. It may say <b>Install app</b> instead.</li>
-      <li>Tap <b>Install</b> (or <b>Add</b>).</li>
-    </ol>
-    <p class="guide-note" data-os="android" hidden>In Samsung Internet, tap ${LINES_ICON} at the bottom right, then <b>Add page to</b> and <b>Home screen</b>.</p>${IS_IOS || IS_ANDROID ? '' : `
-    <p class="guide-note">On a computer? Open <b>${esc(location.host + location.pathname)}</b> on your phone, then follow these steps there.</p>`}
+    <div data-os="ios">
+      <ol class="howto" role="list">
+        ${HOWTO_STEP(1, 'Tap ⋯, then Share', 'Next to the address bar in Safari. On older iPhones, tap the Share button at the bottom.', HOWTO_ICON(DOTS(false)))}
+        ${HOWTO_STEP(2, 'Tap Add to Home Screen', 'Scroll down the list. Not there? Tap Edit Actions at the bottom to add it.', HOWTO_ICON(ADD_ICON))}
+        ${HOWTO_STEP(3, 'Tap Add', 'If you see Open as Web App, leave it on.', HOWTO_APP)}
+      </ol>
+      <h3>Other browsers</h3>
+      <p class="howto-tip"><b>Chrome:</b> tap Share in the address bar, then Add to Home Screen.</p>
+      <h3>Good to know</h3>
+      <p class="howto-tip">On the Home Screen, SafeRide keeps its own settings, apart from the browser's, so choose your voice and the rest again there.</p>
+    </div>
+    <div data-os="android" hidden>
+      <ol class="howto" role="list">
+        ${HOWTO_STEP(1, 'Tap ⋮', 'At the top right of Chrome.', HOWTO_ICON(DOTS(true)))}
+        ${HOWTO_STEP(2, 'Tap Add to Home screen', 'It may say Install app instead.', HOWTO_ICON(INSTALL_ICON))}
+        ${HOWTO_STEP(3, 'Tap Install', 'Or Add, on some phones.', HOWTO_APP)}
+      </ol>
+      <h3>Other browsers</h3>
+      <p class="howto-tip"><b>Samsung Internet:</b> tap the menu (☰) at the bottom right, then Add page to, then Home screen.</p>
+    </div>
   </div>
   <div class="panel-page" id="voicePage" hidden>
     <button class="page-back" type="button">${MENU_ICON('M15 5l-7 7 7 7')}Settings</button>
