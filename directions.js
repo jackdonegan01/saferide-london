@@ -9,12 +9,13 @@ import { loadStreets } from './streets.js';
 // `color` is the one in use; the app picks it from `light`/`dark` by theme,
 // or `cbLight`/`cbDark` in colour-blind mode. The colour-blind sets avoid
 // red-against-green (based on the Okabe–Ito palette) and were checked for
-// deuteranopia, protanopia and tritanopia.
+// deuteranopia, protanopia and tritanopia. Shared paths are violet, well
+// apart from the road red and the base map's orange main roads.
 export const CAT_INFO = {
   protected: { label: 'Protected cycle track', short: 'Protected', light: '#00D24E', dark: '#00D24E', cbLight: '#0072B2', cbDark: '#4DA3FF', speed: 4.4, safe: true },
   popup:     { label: 'Temporary protected lane', short: 'Pop-up lane', light: '#00D24E', dark: '#00D24E', cbLight: '#0072B2', cbDark: '#4DA3FF', speed: 4.4, safe: true },
   park:      { label: 'Park route · closed at night', short: 'Park', light: '#0097A7', dark: '#4DD0E1', cbLight: '#009E73', cbDark: '#3FD9B0', speed: 3.8, safe: true },
-  shared:    { label: 'Shared path · watch for pedestrians', short: 'Shared path', light: '#E8700E', dark: '#E8700E', cbLight: '#E69F00', cbDark: '#FFB224', speed: 3.3, safe: true },
+  shared:    { label: 'Shared path · watch for pedestrians', short: 'Shared path', light: '#D500F9', dark: '#E040FB', cbLight: '#E69F00', cbDark: '#FFB224', speed: 3.3, safe: true },
   canal:     { label: 'Canal towpath · narrow, shared with walkers', short: 'Canal towpath', light: '#1565C0', dark: '#8C9EFF', cbLight: '#D55E00', cbDark: '#D55E00', speed: 3.3, safe: true },
   lane:      { label: 'Painted cycle lane', short: 'Painted lane', light: '#1B5E20', dark: '#2E7D32', cbLight: '#56B4E9', cbDark: '#BFE3FF', speed: 4.4, safe: false },
   road:      { label: 'On-road, no cycle route', short: 'Road', light: '#E0525A', dark: '#FF6B6B', cbLight: '#A0287D', cbDark: '#FF4FA3', speed: 4.2, safe: false },
