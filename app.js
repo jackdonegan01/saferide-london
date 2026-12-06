@@ -738,7 +738,7 @@ $('#swapBtn').addEventListener('click', () => {
 
 // ---------- Preferences UI ----------
 function renderPrefs() {
-  document.querySelectorAll('.modes button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === state.mode)));
+  document.querySelectorAll('.modes button[data-mode]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === state.mode)));
   $('#avoidParks').checked = state.avoidParks;
   $('#avoidShared').checked = state.avoidShared;
   $('#avoidCanals').checked = state.avoidCanals;
@@ -746,7 +746,7 @@ function renderPrefs() {
     ? 'Parks close around dusk, so park routes are avoided right now.'
     : '';
 }
-document.querySelectorAll('.modes button').forEach((b) => b.addEventListener('click', () => {
+document.querySelectorAll('.modes button[data-mode]').forEach((b) => b.addEventListener('click', () => {
   state.mode = b.dataset.mode; store.set('mode', state.mode); renderPrefs(); requestRoute();
 }));
 $('#avoidParks').addEventListener('change', (e) => { state.avoidParks = e.target.checked; state.parksAuto = false; renderPrefs(); replanAvoiding('avoidParks'); });
@@ -886,8 +886,15 @@ function issueUrl(title, body) {
   return `${ISSUES}?${new URLSearchParams({ title, body: `${body}\n\n**Device:** ${navigator.userAgent}` })}`;
 }
 const MENU_ICON = (d) => `<svg class="menu-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+// The buttons the Add to Home Screen steps mention, drawn small in the text.
+const GUIDE_ICON = (svg) => `<span class="guide-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16">${svg}</svg></span>`;
+const DOTS = (vertical) => [6, 12, 18].map((v) => `<circle cx="${vertical ? 12 : v}" cy="${vertical ? v : 12}" r="1.8" fill="currentColor"/>`).join('');
+const SHARE_ICON = GUIDE_ICON('<path d="M12 3.5v11M8 7.5l4-4 4 4M8.5 10.5H7a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>');
+const ADD_ICON = GUIDE_ICON('<rect x="4" y="4" width="16" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8.5v7M8.5 12h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>');
+const LINES_ICON = GUIDE_ICON('<path d="M5 7h14M5 12h14M5 17h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>');
 $('#settingsPanel').insertAdjacentHTML('beforeend', `
-  <div class="menu">
+  <div class="menu">${STANDALONE ? '' : `
+    <button class="menu-row" type="button" data-page="homePage"><span>Add to Home Screen<small>Opens full screen, like an app</small></span>${MENU_ICON('M9 5l7 7-7 7')}</button>`}
     <button class="menu-row" type="button" data-page="voicePage"><span>Voice<small id="voiceSummary"></small></span>${MENU_ICON('M9 5l7 7-7 7')}</button>
     <button class="menu-row" type="button" data-page="permPage"><span>Location & compass<small id="permSummary"></small></span>${MENU_ICON('M9 5l7 7-7 7')}</button>
     <button class="menu-row" type="button" data-page="privacyPage"><span>Privacy</span>${MENU_ICON('M9 5l7 7-7 7')}</button>
@@ -915,6 +922,29 @@ $('#settingsPanel').insertAdjacentHTML('beforeend', `
       <p class="fb-error" id="fbError" role="alert" hidden></p>
       <button class="btn btn-primary fb-send" id="fbSend" type="submit">Send</button>
     </form>
+  </div>
+  <div class="panel-page" id="homePage" hidden>
+    <button class="page-back" type="button">${MENU_ICON('M15 5l-7 7 7 7')}Settings</button>
+    <h2>Add to Home Screen</h2>
+    <p class="page-intro">SafeRide then opens from its own icon, full screen like an app, with no address bar taking up the map.</p>
+    <button class="btn btn-primary panel-cta" id="installBtn" type="button" hidden>${IS_ANDROID ? 'Add SafeRide to your Home Screen' : 'Install SafeRide'}</button>
+    <div class="modes os-modes" role="radiogroup" aria-label="Phone">
+      <button type="button" role="radio" data-os="ios">iPhone</button>
+      <button type="button" role="radio" data-os="android">Android</button>
+    </div>
+    <ol class="guide" data-os="ios">
+      <li>In Safari, tap ${GUIDE_ICON(DOTS(false))} next to the address bar, then <b>Share</b>. On older iPhones, tap ${SHARE_ICON} at the bottom of the screen instead.</li>
+      <li>Scroll down and tap ${ADD_ICON} <b>Add to Home Screen</b>. Not there? Tap <b>Edit Actions</b> at the very bottom to add it.</li>
+      <li>If you see <b>Open as Web App</b>, leave it on. Then tap <b>Add</b>.</li>
+    </ol>
+    <p class="guide-note" data-os="ios">In Chrome, tap ${SHARE_ICON} in the address bar, then <b>Add to Home Screen</b>. On the Home Screen, SafeRide keeps its own settings, apart from the browser's, so choose your voice and the rest again there.</p>
+    <ol class="guide" data-os="android" hidden>
+      <li>In Chrome, tap ${GUIDE_ICON(DOTS(true))} at the top right.</li>
+      <li>Tap <b>Add to Home screen</b>. It may say <b>Install app</b> instead.</li>
+      <li>Tap <b>Install</b> (or <b>Add</b>).</li>
+    </ol>
+    <p class="guide-note" data-os="android" hidden>In Samsung Internet, tap ${LINES_ICON} at the bottom right, then <b>Add page to</b> and <b>Home screen</b>.</p>${IS_IOS || IS_ANDROID ? '' : `
+    <p class="guide-note">On a computer? Open <b>${esc(location.host + location.pathname)}</b> on your phone, then follow these steps there.</p>`}
   </div>
   <div class="panel-page" id="voicePage" hidden>
     <button class="page-back" type="button">${MENU_ICON('M15 5l-7 7 7 7')}Settings</button>
@@ -990,6 +1020,40 @@ function openSettingsPage(id) {
 }
 for (const row of document.querySelectorAll('#settingsPanel [data-page]')) row.addEventListener('click', () => showSettingsPage(row.dataset.page));
 for (const back of document.querySelectorAll('#settingsPanel .page-back')) back.addEventListener('click', () => showSettingsPage(null));
+
+// Settings > Add to Home Screen: the steps for iPhones or Android phones,
+// whichever this is first. Where the browser can install it itself (Chrome
+// on Android), there's a button for that, offered here rather than as a
+// bar over the map.
+let guideFor = IS_ANDROID ? 'android' : 'ios';
+function renderGuide() {
+  for (const el of document.querySelectorAll('#homePage [data-os]')) {
+    if (el.matches('button')) el.setAttribute('aria-checked', String(el.dataset.os === guideFor));
+    else el.hidden = el.dataset.os !== guideFor;
+  }
+}
+for (const b of document.querySelectorAll('#homePage button[data-os]')) {
+  b.addEventListener('click', () => { guideFor = b.dataset.os; renderGuide(); });
+}
+renderGuide();
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  $('#installBtn').hidden = false;
+});
+$('#installBtn').addEventListener('click', async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice.catch(() => {});
+  installPrompt = null; // it can only be asked once
+  $('#installBtn').hidden = true;
+});
+window.addEventListener('appinstalled', () => {
+  $('#settingsPanel [data-page="homePage"]')?.remove();
+  if (!$('#homePage').hidden) closePanels();
+  toast('SafeRide is on your Home Screen');
+});
 
 // Settings > Send feedback. The route on screen goes with it only if switched
 // on: it's off from Settings, and on from the route's "Report a problem".
