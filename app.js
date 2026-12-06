@@ -2193,6 +2193,20 @@ function writeUrl() {
 }
 
 // ---------- Misc ----------
+// iPhones offer to "Undo Typing" whenever the phone is shaken after anything
+// has been typed on the page, long after the search is done: on a bike, at
+// every bump. The page's typing history goes when a document loads, even in
+// a hidden frame, so one is loaded (and thrown away) whenever a text box is
+// left. Clearing or removing the box itself doesn't do it.
+function forgetTyping() {
+  const frame = Object.assign(document.createElement('iframe'), { src: 'about:blank', hidden: true, tabIndex: -1 });
+  frame.addEventListener('load', () => frame.remove(), { once: true });
+  document.body.append(frame);
+}
+document.addEventListener('focusout', (e) => {
+  if (e.target.matches('input:not([type="checkbox"], [type="radio"]), textarea')) forgetTyping();
+});
+
 // A short message above the bottom sheet, with an optional action button
 // ({ label, run }). Tap it to dismiss.
 let toastTimer;
