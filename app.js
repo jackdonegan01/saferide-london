@@ -37,7 +37,7 @@ const startPlace = () => (use.location ? { current: true } : null);
 const state = {
   from: startPlace(),
   to: null,
-  mode: store.get('mode', 'balanced'),
+  mode: store.get('mode', 'safest'), // until you pick another, which is then kept
   avoidShared: store.get('avoidShared', false),
   avoidCanals: store.get('avoidCanals', false),
   avoidParks: parksLikelyClosed(),
