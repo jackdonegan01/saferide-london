@@ -471,7 +471,6 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
 }
 /* Riding: just the time left, big and in the middle, with spoken directions on
    one side and End on the other, both big enough to hit on a bike. */
-#navBottom { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
 .nav-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
 .nav-voice {
   justify-self: start; display: grid; place-items: center; width: 48px; height: 48px;
