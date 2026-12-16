@@ -169,9 +169,9 @@ applyCatColors();
 const routeColorExpr = () => ['match', ['get', 'c'], ...Object.entries(CAT_INFO).flatMap(([c, i]) => [c, i.color]), '#888'];
 
 // ---------- Map ----------
-// Riding, the map tilts to show more of the road ahead. Otherwise it's flat,
-// seen from straight above, unless Settings > 3D map is on: then previews tilt
-// too, two fingers tilt it, and the buildings stand up.
+// Riding and previewing, the map tilts to show more of the road ahead.
+// Otherwise it's flat, seen from straight above, unless Settings > 3D map is
+// on: then two fingers tilt it, and the buildings stand up.
 let map3d = store.get('map3d', false);
 const map = new maplibregl.Map({
   container: 'map',
@@ -891,14 +891,13 @@ renderThemePref();
 $('#settingsPanel .theme-modes').insertAdjacentHTML('afterend', `
   <h3>Map</h3>
   <label class="switch"><input type="checkbox" id="map3dToggle"><span>3D map</span></label>
-  <p class="credit">Shows buildings in 3D, and tilts the map in route previews as well as when riding.</p>`);
+  <p class="credit">Shows buildings in 3D, and lets you tilt the map with two fingers.</p>`);
 $('#map3dToggle').checked = map3d;
 $('#map3dToggle').addEventListener('change', (e) => {
   map3d = e.target.checked;
   store.set('map3d', map3d);
   applyMapView();
-  if (preview.active) showPreviewStep(preview.i);
-  else if (!map3d && !nav.active && map.getPitch()) map.easeTo({ pitch: 0, duration: 500 });
+  if (!map3d && !nav.active && !preview.active && map.getPitch()) map.easeTo({ pitch: 0, duration: 500 });
 });
 
 // Settings > Privacy and Send feedback, as menu rows. Privacy opens as a page
@@ -1916,7 +1915,7 @@ function showPreviewStep(i) {
   // Face the way you'll be riding after the turn (or arriving, at the end).
   const hdg = last ? bearing(pointAt(route, s.at - 30), p) : bearing(p, pointAt(route, s.at + 30));
   map.flyTo({
-    center: p, bearing: hdg, pitch: map3d ? 45 : 0, zoom: 17, duration: 2000,
+    center: p, bearing: hdg, pitch: 45, zoom: 17, duration: 2000,
     padding: { top: 150, bottom: 170, left: 0, right: 0 },
   });
 }
