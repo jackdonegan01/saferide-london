@@ -419,15 +419,15 @@ startMarker.on('dragend', () => setPlace('from', pinPlace(startMarker.getLngLat(
 endMarker.on('dragend', () => setPlace('to', pinPlace(endMarker.getLngLat())));
 
 // Your position: a blue dot (with a beam the way you're facing) while browsing, and a big
-// sat-nav style arrow while navigating. The arrow lies flat on the road and
-// tilts with the map; it's drawn large because the tilt foreshortens it.
+// sat-nav style arrow on a see-through blue disc while navigating. The arrow
+// lies flat on the road and tilts with the map; it's drawn large because the
+// tilt foreshortens it.
 const locEl = document.createElement('div');
 locEl.className = 'loc-dot';
 locEl.innerHTML = `<div class="cone" hidden></div>
   <svg class="nav-arrow" viewBox="0 0 88 88" width="104" height="104" aria-hidden="true">
-    <circle cx="44" cy="44" r="42" fill="#1a73e8" fill-opacity=".25"/>
-    <circle cx="44" cy="44" r="29" fill="#1a73e8" fill-opacity=".9"/>
-    <path d="M44 16 L62 63 L44 53 L26 63 Z" fill="#ffffff"/>
+    <circle cx="44" cy="44" r="42" fill="#1a73e8" fill-opacity=".65"/>
+    <path d="M44 9 L66.5 67.75 L44 55.25 L21.5 67.75 Z" fill="#ffffff"/>
   </svg>`;
 const locMarker = new maplibregl.Marker({ element: locEl, rotationAlignment: 'map', pitchAlignment: 'map' });
 
