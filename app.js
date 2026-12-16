@@ -169,6 +169,9 @@ applyCatColors();
 const routeColorExpr = () => ['match', ['get', 'c'], ...Object.entries(CAT_INFO).flatMap(([c, i]) => [c, i.color]), '#888'];
 
 // ---------- Map ----------
+// The map is flat, seen from straight above, unless Settings > 3D map is on:
+// then it tilts when previewing a route and riding, and the buildings stand up.
+let map3d = store.get('map3d', false);
 const map = new maplibregl.Map({
   container: 'map',
   center: [-0.118, 51.509],
@@ -177,6 +180,7 @@ const map = new maplibregl.Map({
   maxBounds: [[-1.3, 51.0], [1.0, 52.0]],
   attributionControl: false,
   pitchWithRotate: false,
+  maxPitch: map3d ? 60 : 0,
 });
 loadBaseMap();
 
@@ -259,6 +263,15 @@ map.on('load', () => {
 
 // Runs for the first base map and again after every theme switch.
 map.on('style.load', addOverlays);
+map.on('style.load', applyMapView);
+
+// Flat, the base map's flat buildings carry on past zoom 14, where its 3D ones
+// would take over.
+function applyMapView() {
+  map.setMaxPitch(map3d ? 60 : 0);
+  if (map.getLayer('building')) map.setLayerZoomRange('building', 13, map3d ? 14 : 24);
+  if (map.getLayer('building-3d')) map.setLayoutProperty('building-3d', 'visibility', map3d ? 'visible' : 'none');
+}
 
 async function addOverlays() {
   const [display, ltn] = await overlayData;
@@ -873,6 +886,20 @@ for (const b of document.querySelectorAll('[data-theme-pref]')) {
   });
 }
 renderThemePref();
+
+// Settings > Map: 3D on or off (off to begin with).
+$('#settingsPanel .theme-modes').insertAdjacentHTML('afterend', `
+  <h3>Map</h3>
+  <label class="switch"><input type="checkbox" id="map3dToggle"><span>3D map</span></label>
+  <p class="credit">Tilts the map towards where you're heading when you preview a route or ride, and shows buildings in 3D.</p>`);
+$('#map3dToggle').checked = map3d;
+$('#map3dToggle').addEventListener('change', (e) => {
+  map3d = e.target.checked;
+  store.set('map3d', map3d);
+  applyMapView();
+  if (nav.active && nav.follow) followCamera(500);
+  else if (preview.active) showPreviewStep(preview.i);
+});
 
 // Settings > Privacy and Send feedback, as menu rows. Privacy opens as a page
 // of its own inside the panel, and so does Send feedback, which emails the app's
@@ -1889,7 +1916,7 @@ function showPreviewStep(i) {
   // Face the way you'll be riding after the turn (or arriving, at the end).
   const hdg = last ? bearing(pointAt(route, s.at - 30), p) : bearing(p, pointAt(route, s.at + 30));
   map.flyTo({
-    center: p, bearing: hdg, pitch: 45, zoom: 17, duration: 2000,
+    center: p, bearing: hdg, pitch: map3d ? 45 : 0, zoom: 17, duration: 2000,
     padding: { top: 150, bottom: 170, left: 0, right: 0 },
   });
 }
@@ -2169,7 +2196,7 @@ function followCamera(duration = 900) {
   const bottom = $('#navBottom').offsetHeight + 10;
   const top = Math.max(0, Math.min(Math.round(H * 0.44) + bottom, H - bottom - 40));
   map.easeTo({
-    center: state.here, bearing: navHeading(), pitch: 55, zoom: 17,
+    center: state.here, bearing: navHeading(), pitch: map3d ? 55 : 0, zoom: 17,
     duration, easing: (t) => t,
     padding: { top, bottom, left: 0, right: 0 },
   });
