@@ -606,7 +606,7 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
     display: block; position: fixed; inset: 0; z-index: 11;
     background: var(--scrim); animation: fade-in .2s ease-out;
   }
-  .key-panel {
+  .key-panel, body.previewing .key-panel {
     left: 0; right: 0; bottom: 0; top: auto; width: auto; max-height: 85%; z-index: 12;
     border-radius: 18px 18px 0 0;
     padding: 0 20px calc(20px + env(safe-area-inset-bottom));
