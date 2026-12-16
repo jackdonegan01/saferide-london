@@ -1687,6 +1687,25 @@ const ARROW = (angle, size = 20) => {
 const FLAG = (size = 20) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}"><path d="M5 21V4m0 0h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const stepColor = (cat) => (cat === 'arrive' ? T().arrive : CAT_INFO[cat].color);
 
+// The directions banner, as in a sat-nav: the turn's arrow (and how far to it),
+// the street name big, and the words before it small ("Turn left onto").
+// Names start with a capital or a number, so "on the road" stays whole. A turn
+// that comes soon after this one shows below it, as "Then" and its arrow.
+const THEN_WITHIN = 100; // metres after this turn
+function showStep(step, following) {
+  const text = step.text.split(', then ')[0];
+  const m = /^(.*? (?:onto|on)|Join) ([A-Z0-9].*)$/.exec(text)
+    || /^(At the roundabout), (take exit \d+)$/.exec(text);
+  $('#navIcon').innerHTML = step.cat === 'arrive' ? FLAG(44) : ARROW(step.angle, 44);
+  $('#navLead').textContent = m ? m[1] : '';
+  $('#navInstr').textContent = m ? m[2].charAt(0).toUpperCase() + m[2].slice(1) : text;
+  const then = step.then ? ARROW(step.thenAngle ?? 0, 24)
+    : following && following.at - step.at < THEN_WITHIN ? (following.cat === 'arrive' ? FLAG(24) : ARROW(following.angle, 24))
+    : '';
+  $('#navThen').innerHTML = then && `Then ${then}`;
+  $('#navThen').hidden = !then;
+}
+
 function renderSummary(route) {
   const eta = new Date(Date.now() + route.seconds * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const order = ['protected', 'popup', 'park', 'shared', 'canal', 'lane', 'road'];
@@ -1897,9 +1916,8 @@ function showPreviewStep(i) {
   const s = steps[preview.i];
   const last = preview.i === steps.length - 1;
 
-  $('#navIcon').innerHTML = s.cat === 'arrive' ? FLAG(44) : ARROW(s.angle, 44);
-  $('#navInstr').textContent = s.text;
-  $('#navSub').textContent = s.sub;
+  showStep(s, steps[preview.i + 1]);
+  $('#navSub').textContent = s.sub; // previewing, what each stretch is
   $('#pvCount').textContent = `Step ${preview.i + 1} of ${steps.length}`;
   $('#pvThen').textContent = last
     ? `${fmtDist(route.length)} in total`
@@ -2209,10 +2227,10 @@ function updateNav() {
   const toNext = Math.max(0, next.at - a);
   const remaining = Math.max(0, route.length - a);
 
-  $('#navIcon').innerHTML = next.cat === 'arrive' ? FLAG(44) : ARROW(next.angle, 44);
+  showStep(next, route.steps[route.steps.indexOf(next) + 1]);
   $('#navDist').textContent = fmtDist(toNext);
-  $('#navInstr').textContent = next.text;
-  if (!nav.rerouting) $('#navSub').textContent = next.sub;
+  if (!nav.rerouting) $('#navSub').textContent = ''; // just for "Off route…"
+
 
   const secs = route.seconds * (remaining / route.length || 0);
   const eta = new Date(Date.now() + secs * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });

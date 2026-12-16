@@ -444,7 +444,7 @@ body.previewing #ui, body.previewing #locateBtn, body.previewing #recenterBtn { 
 body.previewing .key-panel { z-index: 5; }
 body.navigating .fabs { bottom: calc(var(--bar-h, 0px) + 12px); }
 body.previewing .nav-dist { display: none; }
-body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
+body.previewing .nav-card { min-height: 125px; } /* room for what each stretch is, too */
 
 .pv-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); margin: -4px -6px 8px 0; }
 .pv-meta b { color: var(--ink); }
@@ -452,17 +452,34 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
 .pv-row .btn-primary { flex: 1; }
 .pv-prev { padding: 11px 14px; }
 .pv-prev:disabled { opacity: .4; cursor: default; }
+/* Directions: the turn on the left (arrow, and how far), the street big on the
+   right, and a "Then" tab below when another turn follows close behind. */
 .nav-top {
   position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
-  width: min(440px, calc(100% - 24px)); z-index: 4;
-  display: flex; gap: 14px; align-items: center;
-  background: var(--brand); color: #fff; border-radius: 18px; padding: 14px 18px;
-  box-shadow: var(--shadow);
+  width: min(440px, calc(100% - 24px)); z-index: 4; color: #fff;
 }
-.nav-icon { width: 52px; height: 52px; flex: none; display: grid; place-items: center; }
-.nav-dist { font-size: 28px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
-.nav-instr { font-size: 17px; font-weight: 600; }
-.nav-sub { font-size: 13px; opacity: .85; }
+.nav-card {
+  position: relative; z-index: 1; display: flex; gap: 12px; align-items: center;
+  min-height: 104px; /* the same size from one turn to the next */
+  background: var(--brand); border-radius: 18px; padding: 14px 18px 14px 10px; box-shadow: var(--shadow);
+}
+.nav-top:has(> .nav-then:not([hidden])) .nav-card { border-bottom-left-radius: 0; }
+.nav-turn { flex: none; width: 64px; display: flex; flex-direction: column; align-items: center; }
+.nav-icon { width: 48px; height: 48px; display: grid; place-items: center; }
+.nav-dist { font-size: 17px; font-weight: 700; white-space: nowrap; }
+.nav-text { min-width: 0; }
+.nav-lead { font-size: 15px; font-weight: 500; opacity: .85; }
+.nav-lead:empty, .nav-sub:empty { display: none; }
+.nav-instr {
+  font-size: 24px; font-weight: 700; line-height: 1.15; letter-spacing: -.01em;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.nav-sub { font-size: 13px; opacity: .85; margin-top: 3px; }
+.nav-then {
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px 9px 16px;
+  background: color-mix(in srgb, var(--brand) 78%, #000); border-radius: 0 0 14px 14px;
+  font-size: 17px; font-weight: 600; box-shadow: var(--shadow);
+}
 .nav-bottom {
   position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
   width: min(440px, 100%); z-index: 4;

@@ -456,6 +456,7 @@ function buildSteps(route) {
     if (prev && s.at - prev.at < 30 && !prev.then) {
       prev.text += `, then ${s.text.charAt(0).toLowerCase()}${s.text.slice(1)}`;
       prev.then = true;
+      prev.thenAngle = s.angle;
     } else {
       merged.push(s);
     }
