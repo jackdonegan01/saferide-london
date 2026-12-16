@@ -442,7 +442,7 @@ body.navigating #settingsBtn, body.navigating #settingsPanel,
 body.previewing #ui, body.previewing #locateBtn, body.previewing #recenterBtn { display: none !important; }
 /* Previewing, the map key and Settings stay to hand, over the bottom bar. */
 body.previewing .key-panel { z-index: 5; }
-body.navigating .fabs { bottom: 150px; }
+body.navigating .fabs { bottom: calc(var(--bar-h, 0px) + 12px); }
 body.previewing .nav-dist { display: none; }
 body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
 
@@ -469,11 +469,19 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
   background: var(--bg); border-radius: 18px 18px 0 0; box-shadow: var(--shadow);
   padding: 12px 16px calc(14px + env(safe-area-inset-bottom));
 }
-.nav-infra { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
-.nav-row { display: flex; align-items: center; gap: 10px; }
-.nav-remaining { flex: 1; }
-.nav-remaining b { font-size: 22px; display: block; line-height: 1.1; }
-.nav-remaining span { color: var(--muted); font-size: 14px; }
+/* Riding: just the time left, big and in the middle, with spoken directions on
+   one side and End on the other, both big enough to hit on a bike. */
+#navBottom { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+.nav-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
+.nav-voice {
+  justify-self: start; display: grid; place-items: center; width: 48px; height: 48px;
+  border: 0; border-radius: 50%; background: var(--surface); color: var(--ink); cursor: pointer;
+}
+.nav-voice[aria-pressed="true"] { color: var(--accent); }
+.nav-remaining { text-align: center; }
+.nav-time { display: block; font-size: 26px; line-height: 1.1; letter-spacing: -.01em; white-space: nowrap; }
+.nav-meta { display: block; margin-top: 1px; color: var(--muted); font-size: 15px; white-space: nowrap; }
+.nav-end { justify-self: end; height: 48px; padding: 0 22px; border-radius: 24px; font-size: 17px; }
 
 .toast {
   position: fixed; left: 50%; bottom: 24px; z-index: 6;
@@ -599,7 +607,7 @@ body.previewing .nav-instr { font-size: 19px; line-height: 1.25; }
   body.fabs-row:not(.previewing, .navigating) .fabs { flex-direction: row; align-items: center; }
   body.fabs-row:not(.previewing, .navigating) .launch-credit:not(.is-compact) { bottom: calc(max(var(--sheet-h, 0px), env(safe-area-inset-bottom)) + 68px); }
   body.sheet-tall .fabs { opacity: 0; pointer-events: none; }
-  body.navigating .fabs { bottom: 150px; }
+  body.navigating .fabs { bottom: calc(var(--bar-h, 0px) + 12px); }
   body.previewing .fabs { bottom: calc(var(--bar-h, 0px) + 12px); opacity: 1; pointer-events: auto; }
   /* Map key and Settings: bottom sheets over a light dimmed overlay. */
   .scrim {

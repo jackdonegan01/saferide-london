@@ -1,5 +1,5 @@
 import { SafeRouter, MODES, isCanalName } from './router.js';
-import { planRoute, CAT_INFO, fmtDist, fmtTime, pointAt, runAt, sliceRoute, bearing } from './directions.js';
+import { planRoute, CAT_INFO, fmtDist, fmtTime, pointAt, sliceRoute, bearing } from './directions.js';
 import { unlockAudio, say, stop as stopVoice, preferVoice, englishVoices, onVoicesChanged, voiceTitle, voiceQuality } from './voice.js';
 import { loadStreets } from './streets.js';
 import { loadPlaces, findPostcode } from './places.js';
@@ -2103,8 +2103,8 @@ $('#endBtn').addEventListener('click', endNav);
 
 function renderVoice() {
   $('#voiceBtn').innerHTML = nav.voice
-    ? '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 9v6h4l5 4V5L8 9H4Zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4Z" fill="currentColor"/></svg>'
-    : '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor"/><path d="m16 9 5 6m0-6-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+    ? '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M4 9v6h4l5 4V5L8 9H4Zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4Z" fill="currentColor"/></svg>'
+    : '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor"/><path d="m16 9 5 6m0-6-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   $('#voiceBtn').setAttribute('aria-pressed', String(nav.voice));
 }
 $('#voiceBtn').addEventListener('click', () => setVoiceOn(!nav.voice));
@@ -2214,13 +2214,10 @@ function updateNav() {
   $('#navInstr').textContent = next.text;
   if (!nav.rerouting) $('#navSub').textContent = next.sub;
 
-  const run = runAt(route, a);
-  const info = CAT_INFO[run.cat];
-  $('#navInfra').innerHTML = `<span class="swatch" style="background:${info.color}"></span>Now: ${esc(run.name ? `${run.name} · ${info.short}` : info.label)}`;
   const secs = route.seconds * (remaining / route.length || 0);
   const eta = new Date(Date.now() + secs * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  $('#navTime').textContent = fmtTime(secs);
-  $('#navMeta').textContent = `${fmtDist(remaining)} · arrive ${eta}`;
+  $('#navTime').innerHTML = fmtTime(secs).replace(/\d+/g, '<b>$&</b>'); // "<b>42</b> min"
+  $('#navMeta').textContent = `${fmtDist(remaining)} · ${eta}`;
 
   // Grey out the part already ridden.
   const done = [];
