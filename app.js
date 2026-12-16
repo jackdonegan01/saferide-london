@@ -169,8 +169,9 @@ applyCatColors();
 const routeColorExpr = () => ['match', ['get', 'c'], ...Object.entries(CAT_INFO).flatMap(([c, i]) => [c, i.color]), '#888'];
 
 // ---------- Map ----------
-// The map is flat, seen from straight above, unless Settings > 3D map is on:
-// then it tilts when previewing a route and riding, and the buildings stand up.
+// Riding, the map tilts to show more of the road ahead. Otherwise it's flat,
+// seen from straight above, unless Settings > 3D map is on: then previews tilt
+// too, two fingers tilt it, and the buildings stand up.
 let map3d = store.get('map3d', false);
 const map = new maplibregl.Map({
   container: 'map',
@@ -180,7 +181,6 @@ const map = new maplibregl.Map({
   maxBounds: [[-1.3, 51.0], [1.0, 52.0]],
   attributionControl: false,
   pitchWithRotate: false,
-  maxPitch: map3d ? 60 : 0,
 });
 loadBaseMap();
 
@@ -268,7 +268,7 @@ map.on('style.load', applyMapView);
 // Flat, the base map's flat buildings carry on past zoom 14, where its 3D ones
 // would take over.
 function applyMapView() {
-  map.setMaxPitch(map3d ? 60 : 0);
+  if (map3d) map.touchPitch.enable(); else map.touchPitch.disable();
   if (map.getLayer('building')) map.setLayerZoomRange('building', 13, map3d ? 14 : 24);
   if (map.getLayer('building-3d')) map.setLayoutProperty('building-3d', 'visibility', map3d ? 'visible' : 'none');
 }
@@ -891,14 +891,14 @@ renderThemePref();
 $('#settingsPanel .theme-modes').insertAdjacentHTML('afterend', `
   <h3>Map</h3>
   <label class="switch"><input type="checkbox" id="map3dToggle"><span>3D map</span></label>
-  <p class="credit">Tilts the map towards where you're heading when you preview a route or ride, and shows buildings in 3D.</p>`);
+  <p class="credit">Shows buildings in 3D, and tilts the map in route previews as well as when riding.</p>`);
 $('#map3dToggle').checked = map3d;
 $('#map3dToggle').addEventListener('change', (e) => {
   map3d = e.target.checked;
   store.set('map3d', map3d);
   applyMapView();
-  if (nav.active && nav.follow) followCamera(500);
-  else if (preview.active) showPreviewStep(preview.i);
+  if (preview.active) showPreviewStep(preview.i);
+  else if (!map3d && !nav.active && map.getPitch()) map.easeTo({ pitch: 0, duration: 500 });
 });
 
 // Settings > Privacy and Send feedback, as menu rows. Privacy opens as a page
@@ -2196,7 +2196,7 @@ function followCamera(duration = 900) {
   const bottom = $('#navBottom').offsetHeight + 10;
   const top = Math.max(0, Math.min(Math.round(H * 0.44) + bottom, H - bottom - 40));
   map.easeTo({
-    center: state.here, bearing: navHeading(), pitch: map3d ? 55 : 0, zoom: 17,
+    center: state.here, bearing: navHeading(), pitch: 55, zoom: 17,
     duration, easing: (t) => t,
     padding: { top, bottom, left: 0, right: 0 },
   });
