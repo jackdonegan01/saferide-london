@@ -2322,6 +2322,21 @@ document.addEventListener('focusout', (e) => {
   if (e.target.matches('input:not([type="checkbox"], [type="radio"]), textarea')) forgetTyping();
 });
 
+// Pinching the panels doesn't zoom the page (styles.css), and iPhones then take
+// the pinch's second finger for a tap on whatever it first touched. A click
+// that comes from a two-finger touch is dropped.
+let pinching = false, pinchEndedAt = 0;
+document.addEventListener('touchstart', (e) => {
+  pinching = e.touches.length > 1;
+  if (!pinching) pinchEndedAt = 0; // a new tap
+}, { capture: true, passive: true });
+const endPinch = (e) => { if (pinching && !e.touches.length) { pinching = false; pinchEndedAt = Date.now(); } };
+document.addEventListener('touchend', endPinch, { capture: true, passive: true });
+document.addEventListener('touchcancel', endPinch, { capture: true, passive: true });
+document.addEventListener('click', (e) => {
+  if (pinching || Date.now() - pinchEndedAt < 500) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+
 // A short message above the bottom sheet, with an optional action button
 // ({ label, run }). Tap it to dismiss.
 let toastTimer;
