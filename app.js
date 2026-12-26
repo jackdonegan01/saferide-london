@@ -1523,6 +1523,17 @@ function inLondon([lon, lat]) {
   return lon > LONDON_BBOX[0] - 0.1 && lon < LONDON_BBOX[2] + 0.1 && lat > LONDON_BBOX[1] - 0.05 && lat < LONDON_BBOX[3] + 0.05;
 }
 
+// Each mode's weighting is a rule of thumb, and now and then a safer mode's
+// finds a way that's quicker as well. Then that one is used: Quickest is never
+// slower than Balanced or Safest, nor Balanced slower than Safest.
+async function planMode(from, to, mode) {
+  const avoid = { avoidParks: state.avoidParks, avoidShared: state.avoidShared, avoidCanals: state.avoidCanals };
+  const modes = Object.keys(MODES); // safest first
+  const tries = modes.slice(0, modes.indexOf(mode) + 1);
+  const routes = await Promise.all(tries.map((m) => planRoute(router, from, to, { ...MODES[m], ...avoid })));
+  return routes.reduce((best, r) => (r && (!best || r.seconds < best.seconds) ? r : best), null);
+}
+
 async function requestRoute({ keepView = false } = {}) {
   const seq = ++state.routeSeq;
   if (!state.from || !state.to) { clearRoute(); return; }
@@ -1545,8 +1556,7 @@ async function requestRoute({ keepView = false } = {}) {
     return;
   }
   await routerReady;
-  const opts = { ...MODES[state.mode], avoidParks: state.avoidParks, avoidShared: state.avoidShared, avoidCanals: state.avoidCanals };
-  const route = await planRoute(router, from, to, opts);
+  const route = await planMode(from, to, state.mode);
   if (seq !== state.routeSeq) return;
   if (!route) {
     showSheet('<div class="sum-msg">No route found between those points.</div>');
