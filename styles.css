@@ -55,7 +55,9 @@
   color-scheme: dark;
 }
 
-* { box-sizing: border-box; }
+/* Tapping twice quickly on the panels and buttons doesn't zoom the page (on the
+   map it still zooms the map). Pinching does, for anyone who needs it bigger. */
+* { box-sizing: border-box; touch-action: manipulation; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
 body { font: 15px/1.4 var(--font); color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; cursor: pointer; }
