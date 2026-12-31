@@ -333,7 +333,7 @@ body.previewing .launch-credit.is-compact, body.navigating .launch-credit.is-com
 .switch input { width: 16px; height: 16px; accent-color: var(--accent); }
 .credit { font-size: 12px; color: var(--muted); margin: 12px 0 0; }
 .credit a { color: var(--accent); }
-/* Credit for the route data, in the Map key. */
+/* Where the route data comes from, behind the map's info button. */
 .source-card { background: var(--surface); border-radius: 12px; padding: 12px 14px 10px; font-size: 13px; color: var(--muted); line-height: 1.45; }
 .source-card p { margin: 6px 0 0; }
 .source-card + .source-card { margin-top: 10px; }
@@ -442,7 +442,7 @@ body.previewing .launch-credit.is-compact, body.navigating .launch-credit.is-com
 
 /* ---------- Navigation ---------- */
 body.navigating #ui, body.navigating #satBtn, body.navigating #keyBtn, body.navigating #keyPanel,
-body.navigating #settingsBtn, body.navigating #settingsPanel,
+body.navigating #settingsBtn, body.navigating #settingsPanel, body.navigating #infoBtn, body.navigating #infoPanel,
 body.previewing #ui, body.previewing #locateBtn, body.previewing #recenterBtn { display: none !important; }
 /* Previewing, the map key and Settings stay to hand, over the bottom bar. */
 body.previewing .key-panel { z-index: 5; }
@@ -658,7 +658,7 @@ body.previewing .nav-card { min-height: 125px; } /* room for what each stretch i
     display: flex; flex-direction: column;
   }
   body.searching .prefs, body.searching .swap,
-  body.searching #sheet, body.searching .fabs, body.searching #keyPanel, body.searching #settingsPanel,
+  body.searching #sheet, body.searching .fabs, body.searching #keyPanel, body.searching #settingsPanel, body.searching #infoPanel,
   body.searching .launch-credit { display: none !important; }
   body.searching .fields {
     flex: 1; min-height: 0; padding-right: 0;

@@ -790,10 +790,45 @@ function renderKey() {
 }
 renderKey();
 
-// The map key and settings panels share a spot; opening one closes the other.
-// On phones they rise from the bottom over a dimmed overlay, and close with
-// their × button, a tap on the overlay, a swipe down, or Escape.
-const PANELS = [['#keyBtn', '#keyPanel'], ['#settingsBtn', '#settingsPanel']];
+// Where the routes come from: an info button of its own, below Settings.
+// Built here so a briefly cached older page still gets it (and loses the
+// copy it has in the map key).
+document.querySelectorAll('#keyPanel .source-card').forEach((el) => el.remove());
+[...document.querySelectorAll('#keyPanel h3')].find((h) => h.textContent === 'Route data')?.remove();
+$('#settingsBtn').insertAdjacentHTML('afterend', `<button id="infoBtn" class="fab" type="button" aria-label="Where the routes come from" aria-expanded="false">${INFO_ICON.replace(/16/g, '22')}</button>`);
+$('#settingsPanel').insertAdjacentHTML('afterend', `
+  <div id="infoPanel" class="card key-panel" hidden>
+    <h2>Route data</h2>
+    <section class="source-card" aria-label="About SafeCycleLDN">
+      <div class="source-name">SafeCycleLDN</div>
+      <div class="source-by">by Aydin Crouch (with additions by Jon Stone and Stephen Biggins)</div>
+      <p>The cycle tracks, lanes, shared paths and park routes in this app come from the SafeCycleLDN map of safe cycle routes across London.</p>
+      <p>If it helps you get about, you can support the map.</p>
+      <a class="btn btn-coffee" href="https://buymeacoffee.com/SafeCycleLDN" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 8h11v6a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5V8Zm11 2h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5c0 1 .8 1.2.8 2.2M11 3.5c0 1 .8 1.2.8 2.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Buy SafeCycleLDN a coffee
+      </a>
+      <div class="source-links">
+        <a href="https://safecycleldn.com" target="_blank" rel="noopener">safecycleldn.com</a>
+        <a href="https://twitter.com/safecycleldn" target="_blank" rel="noopener">Twitter</a>
+      </div>
+    </section>
+    <section class="source-card" aria-label="About London Cycle Routes">
+      <div class="source-name">London Cycle Routes</div>
+      <div class="source-by">by Jon Stone</div>
+      <p>The quiet streets come from Jon's map of quiet ways across London, each one ridden and filmed. It builds on an original map by John Levermore.</p>
+      <div class="source-links">
+        <a href="https://www.youtube.com/@Londoncycleroutes" target="_blank" rel="noopener">YouTube</a>
+        <a href="https://www.google.com/maps/d/viewer?mid=1h9Hxm57fPvZmcuSXajM_Wu0G0s6f_bs" target="_blank" rel="noopener">Route map</a>
+      </div>
+    </section>
+  </div>`);
+
+// The map key, settings and route data panels share a spot; opening one
+// closes the others. On phones they rise from the bottom over a dimmed
+// overlay, and close with their × button, a tap on the overlay, a swipe
+// down, or Escape.
+const PANELS = [['#keyBtn', '#keyPanel'], ['#settingsBtn', '#settingsPanel'], ['#infoBtn', '#infoPanel']];
 const scrim = Object.assign(document.createElement('div'), { className: 'scrim', hidden: true });
 document.body.append(scrim);
 
@@ -862,6 +897,7 @@ function swipeDownToClose(panel) {
 }
 $('#keyBtn').addEventListener('click', () => togglePanel('#keyPanel'));
 $('#settingsBtn').addEventListener('click', () => togglePanel('#settingsPanel'));
+$('#infoBtn').addEventListener('click', () => togglePanel('#infoPanel'));
 $('#colorBlindToggle').checked = colorBlind;
 $('#colorBlindToggle').addEventListener('change', (e) => setColorBlind(e.target.checked));
 
