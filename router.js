@@ -1,6 +1,7 @@
 // Routing over the SafeCycleLDN network.
 //
-// The graph is the map's safe-route lines plus "connector" hops: short
+// The graph is the map's safe-route lines, the quiet streets that fill its
+// gaps (one-way ones only the way they can be ridden), plus "connector" hops: short
 // on-road links between lines that don't touch. Dijkstra runs here in the
 // browser; connectors (and the legs to/from the start and end) are costed
 // as straight-line distance times a road penalty, and their real on-road
@@ -13,7 +14,7 @@ const KY = 110540;
 export const proj = (lon, lat) => [(lon - LON0) * KX, (lat - LAT0) * KY];
 
 // Relative cost per metre of each kind of infrastructure.
-const CAT_COST = { protected: 1, popup: 1.05, park: 1.05, shared: 1.2, lane: 1.35 };
+const CAT_COST = { protected: 1, popup: 1.05, park: 1.05, shared: 1.2, quiet: 1.25, lane: 1.35 };
 
 // The source map has no "canal" category, but towpath routes are named after
 // their canal. Roads and bridges that merely carry a canal's name don't count.
@@ -49,9 +50,9 @@ export class SafeRouter {
       this.lat[i] = data.nodes[2 * i + 1] / s;
       [this.x[i], this.y[i]] = proj(this.lon[i], this.lat[i]);
     }
-    this.lines = data.lines.map(([cat, i]) => {
+    this.lines = data.lines.map(([cat, i, oneway]) => {
       const name = data.names[i];
-      return { cat, name, canal: isCanalName(name) };
+      return { cat, name, canal: isCanalName(name), oneway: !!oneway };
     });
 
     // Adjacency as flat arrays: kind 0 = network edge (ref = line), 1 = connector (ref = connector id).
@@ -61,7 +62,7 @@ export class SafeRouter {
       const a = E[i], b = E[i + 1], line = E[i + 2];
       const len = this.dist(a, b);
       adj[a].push(b, 0, line, len);
-      adj[b].push(a, 0, line, len);
+      if (!this.lines[line].oneway) adj[b].push(a, 0, line, len);
     }
     const C = data.connectors;
     this.connectors = [];
@@ -136,12 +137,15 @@ export class SafeRouter {
     return Math.floor(x / GRID) + ',' + Math.floor(y / GRID);
   }
 
-  // Nearest node on each nearby line, closest lines first.
-  accessCandidates(lon, lat, limit = 14) {
+  // Nearest node on each nearby line, closest lines first, and on the
+  // nearest few quiet streets as well (a street drawn in pieces counts once).
+  // Quiet streets are many and short, so they get places of their own rather
+  // than crowding out the mapped routes a little further away.
+  accessCandidates(lon, lat, limit = 14, quietLimit = 6) {
     const [x, y] = proj(lon, lat);
     const r = Math.ceil(ACCESS_RADIUS / GRID);
     const cx = Math.floor(x / GRID), cy = Math.floor(y / GRID);
-    const perLine = new Map();
+    const perLine = new Map(), perStreet = new Map();
     for (let i = -r; i <= r; i++) {
       for (let j = -r; j <= r; j++) {
         const cell = this.grid.get((cx + i) + ',' + (cy + j));
@@ -150,12 +154,15 @@ export class SafeRouter {
           const d = Math.hypot(this.x[v] - x, this.y[v] - y);
           if (d > ACCESS_RADIUS) continue;
           const line = this.lineOf(v);
-          const cur = perLine.get(line);
-          if (!cur || d < cur.d) perLine.set(line, { v, d });
+          const quiet = this.lines[line]?.cat === 'quiet';
+          const [group, key] = quiet ? [perStreet, this.lines[line].name || line] : [perLine, line];
+          const cur = group.get(key);
+          if (!cur || d < cur.d) group.set(key, { v, d });
         }
       }
     }
-    return [...perLine.values()].sort((a, b) => a.d - b.d).slice(0, limit);
+    const nearest = (group, n) => [...group.values()].sort((a, b) => a.d - b.d).slice(0, n);
+    return [...nearest(perLine, limit), ...nearest(perStreet, quietLimit)];
   }
 
   lineOf(v) {

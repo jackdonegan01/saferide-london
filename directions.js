@@ -17,6 +17,7 @@ export const CAT_INFO = {
   park:      { label: 'Park route · closed at night', short: 'Park', light: '#0097A7', dark: '#4DD0E1', cbLight: '#009E73', cbDark: '#3FD9B0', speed: 3.8, safe: true },
   shared:    { label: 'Shared path · watch for pedestrians', short: 'Shared path', light: '#EE9A00', dark: '#FFB224', cbLight: '#E69F00', cbDark: '#FFB224', speed: 3.3, safe: true },
   canal:     { label: 'Canal towpath · narrow, shared with walkers', short: 'Canal towpath', light: '#1565C0', dark: '#8C9EFF', cbLight: '#D55E00', cbDark: '#D55E00', speed: 3.3, safe: true },
+  quiet:     { label: 'Quiet street · little traffic, no cycle lane', short: 'Quiet street', light: '#9C27B0', dark: '#E040FB', cbLight: '#4422CC', cbDark: '#A64DFF', speed: 4.2, safe: false },
   lane:      { label: 'Painted cycle lane', short: 'Painted lane', light: '#1B5E20', dark: '#2E7D32', cbLight: '#56B4E9', cbDark: '#BFE3FF', speed: 4.4, safe: false },
   road:      { label: 'On-road, no cycle route', short: 'Road', light: '#E0525A', dark: '#FF6B6B', cbLight: '#A0287D', cbDark: '#FF4FA3', speed: 4.2, safe: false },
 };
@@ -171,7 +172,9 @@ function towpathMetres(router, road) {
 export async function planRoute(router, from, to, opts) {
   const known = new Map();
   let legs;
-  for (let iter = 0; iter < 6; iter++) {
+  // Near the river, every street on the far bank can look close in turn, so
+  // allow plenty of goes; each one takes a few milliseconds.
+  for (let iter = 0; iter < 16; iter++) {
     const hops = router.route(from, to, opts, known);
     if (!hops) return null;
     legs = groupLegs(hops);

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Build the app's data files from the SafeCycleLDN Google My Maps layer.
 
-Downloads the map's KML export and writes:
+Downloads the map's KML export, adds the quiet streets that fill its gaps
+(quiet_routes.py), and writes:
   data/network.json  routing graph over the safe-route lines, plus "road
                      connector" edges that bridge gaps between them
   data/display.json  every line (incl. planned / under construction) for drawing
   data/ltn.json      Low Traffic Neighbourhood polygons
 
-Usage:  python3 tools/build_data.py [path/to/map.kml]
-With no argument the KML is downloaded fresh from Google.
+Usage:  python3 tools/build_data.py [path/to/map.kml [path/to/quiet.kml]]
+With no arguments both KMLs are downloaded fresh from Google.
 """
 import heapq
 import json
@@ -20,12 +21,14 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 
+import quiet_routes
+
 MAP_ID = "1XlpvN9R-Wg7qZHyezO8y-eVlftr4e0WX"
 KML_URL = f"https://www.google.com/maps/d/kml?mid={MAP_ID}&forcekml=1"
 NS = {"k": "http://www.opengis.net/kml/2.2"}
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
 
-ROUTABLE = {"protected", "popup", "lane", "shared", "park"}
+ROUTABLE = {"protected", "popup", "lane", "shared", "park", "quiet"}
 
 # Graph tuning, all in metres.
 SNAP_VERTEX = 10       # merge vertices of different lines closer than this
@@ -204,7 +207,8 @@ class Grid:
                 yield from self.d.get((cx, cy), ())
 
 
-def build_network(lines):
+def build_network(lines, links=()):
+    """`links`: pairs of lon/lat points that should have a road hop between them."""
     routable = [ln for ln in lines if ln["cat"] in ROUTABLE]
     names = sorted({ln["name"] for ln in routable})
     name_idx = {n: i for i, n in enumerate(names)}
@@ -322,7 +326,8 @@ def build_network(lines):
             continue
         lm = len(line_meta)
         ln = routable[li]
-        line_meta.append([ln["cat"], name_idx[ln["name"]]])
+        # A third value of 1: one-way, ridden in the order the line is drawn.
+        line_meta.append([ln["cat"], name_idx[ln["name"]]] + ([1] if ln.get("oneway") else []))
         full = [head[li]] if li in head else []
         for si in range(len(path) - 1):
             full.append(path[si])
@@ -352,8 +357,8 @@ def build_network(lines):
     for a, b, lm in edges:
         k = (a, b) if a < b else (b, a)
         if k not in uniq:
-            uniq[k] = lm
-    edges = [(a, b, lm) for (a, b), lm in uniq.items()]
+            uniq[k] = (a, b, lm)  # one-way edges keep their direction
+    edges = list(uniq.values())
 
     # Compact vertex ids to those actually used.
     used = sorted({v for a, b, _ in edges for v in (a, b)})
@@ -361,7 +366,21 @@ def build_network(lines):
     nodes = [verts[v] for v in used]
     edges = [(remap[a], remap[b], lm) for a, b, lm in edges]
 
-    connectors = build_connectors(nodes, edges)
+    ngrid = Grid(20)
+    for i, (x, y) in enumerate(nodes):
+        ngrid.add(x, y, i)
+
+    def node_at(lonlat):
+        x, y = proj(*lonlat)
+        near = [(math.hypot(nodes[i][0] - x, nodes[i][1] - y), i) for i in ngrid.near(x, y, 15)]
+        return min(near)[1] if near else None
+
+    extra = []
+    for p, q in links:
+        a, b = node_at(p), node_at(q)
+        if a is not None and b is not None and a != b:
+            extra.append((min(a, b), max(a, b)))
+    connectors = build_connectors(nodes, edges, extra)
 
     flat_nodes = []
     for x, y in nodes:
@@ -409,12 +428,12 @@ def point_seg(x, y, a, b):
     return t, math.hypot(x - px, y - py), px, py
 
 
-def build_connectors(nodes, edges):
+def build_connectors(nodes, edges, extra=()):
     """Road hops between lines that don't touch on the network.
 
     A connector a-b is added only when the network itself doesn't already link
-    a and b by a reasonably short path. The app fetches real on-road geometry
-    for any connector a route uses.
+    a and b by a reasonably short path (`extra` ones always are). The app
+    fetches real on-road geometry for any connector a route uses.
     """
     adj = defaultdict(list)
     line_of = {}
@@ -443,7 +462,7 @@ def build_connectors(nodes, edges):
                     heapq.heappush(pq, (nd, v))
         return dist
 
-    out = set()
+    out = set(extra)
 
     def connect(src, radius, max_links):
         x, y = nodes[src]
@@ -526,8 +545,12 @@ def main():
     kml = load_kml(sys.argv[1] if len(sys.argv) > 1 else None)
     lines, ltns = parse(kml)
     print(f"parsed {len(lines)} lines, {len(ltns)} LTN polygons", file=sys.stderr)
+    mapped = [ln["lonlat"] for ln in lines if ln["cat"] in ROUTABLE]
+    quiet, links = quiet_routes.quiet_lines(quiet_routes.load_kml(sys.argv[2] if len(sys.argv) > 2 else None), mapped)
+    print(f"added {len(quiet)} quiet streets, {len(links)} road links between them", file=sys.stderr)
+    lines += quiet
     write_display(lines, ltns)
-    build_network(lines)
+    build_network(lines, links)
 
 
 if __name__ == "__main__":

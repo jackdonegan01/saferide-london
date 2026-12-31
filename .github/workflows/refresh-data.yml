@@ -32,6 +32,8 @@ jobs:
           /tmp/osm/bin/pip install --quiet osmium
           /tmp/osm/bin/python tools/build_streets.py
           /tmp/osm/bin/python tools/build_places.py
+          # The quiet streets are matched onto the street map, so match them again.
+          python3 tools/build_data.py
 
       - name: Commit and redeploy if anything changed
         env:
