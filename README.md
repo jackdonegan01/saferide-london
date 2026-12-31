@@ -1,6 +1,8 @@
 # SafeRide London
 
-A cycle navigation web app for London that routes along the protected and low-traffic routes in the [SafeCycleLDN map](https://www.google.com/maps/d/viewer?mid=1XlpvN9R-Wg7qZHyezO8y-eVlftr4e0WX), and uses roads only to bridge the gaps.
+A cycle navigation web app for London that routes along the protected and low-traffic routes in the [SafeCycleLDN map](https://www.google.com/maps/d/viewer?mid=1XlpvN9R-Wg7qZHyezO8y-eVlftr4e0WX) by Aydin Crouch (with additions by Jon Stone and Stephen Biggins), and uses roads only to bridge the gaps.
+
+The map's data is used with Aydin's permission, for this app as long as it's free and makes no money. That permission doesn't pass on to forks or copies.
 
 **Live:** https://jackdonegan01.github.io/saferide-london/ (GitHub Pages, redeployed on every push to `main`)
 
