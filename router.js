@@ -3,9 +3,10 @@
 // The graph is the map's safe-route lines, the quiet streets that fill its
 // gaps (one-way ones only the way they can be ridden), plus "connector" hops: short
 // on-road links between lines that don't touch. Dijkstra runs here in the
-// browser; connectors (and the legs to/from the start and end) are costed
-// as straight-line distance times a road penalty, and their real on-road
-// geometry is fetched from BRouter afterwards.
+// browser; connectors are costed by their length riding the streets (measured
+// when the data is built) and how busy those streets are, the legs to/from
+// the start and end by straight-line distance, both times a road penalty.
+// Their real on-road geometry is planned afterwards (directions.js).
 
 const LAT0 = 51.5, LON0 = -0.1;
 const KX = 111320 * Math.cos(LAT0 * Math.PI / 180);
@@ -32,6 +33,10 @@ export const MODES = {
 
 const ROAD_DETOUR = 1.3;   // streets are rarely straight lines
 const ROAD_FIXED = 40;     // every on-road hop costs a junction or crossing
+// A connector's streets cost this much per metre on average (data/streets.json:
+// 1 a cycle track, 1.15 a residential street, 2.6 a main road); the busier, the
+// more it costs, as much more as the mode's streetCare says.
+const QUIET_STREETS = 1.15;
 const ACCESS_RADIUS = 1500;
 const GRID = 250;
 const EDGE_GRID = 100;
@@ -64,12 +69,17 @@ export class SafeRouter {
       adj[a].push(b, 0, line, len);
       if (!this.lines[line].oneway) adj[b].push(a, 0, line, len);
     }
-    const C = data.connectors;
+    const C = data.connectors, CL = data.connLen || [], CB = data.connBusy || [];
     this.connectors = [];
+    this.connEst = [];
+    this.connBusy = [];
     for (let i = 0; i < C.length; i += 2) {
       const a = C[i], b = C[i + 1], id = this.connectors.length;
-      const len = this.dist(a, b);
+      // As the crow flies, in the same terms as a straight-line estimate.
+      const len = CL[id] ? CL[id] / ROAD_DETOUR : this.dist(a, b);
       this.connectors.push([a, b]);
+      this.connEst.push(len);
+      this.connBusy.push(CB[id] ? Math.max(1, CB[id] / 100) / QUIET_STREETS : 1);
       adj[a].push(b, 1, id, len);
       adj[b].push(a, 1, id, len);
     }
@@ -235,7 +245,7 @@ export class SafeRouter {
           const line = this.lines[ref];
           cost = len * catCost[line.cat] * (opts.avoidCanals && line.canal ? CANAL_AVOID : 1);
         } else {
-          cost = this.roadCost(legLen('c' + ref, len), P);
+          cost = this.roadCost(legLen('c' + ref, len), P) * this.connBusy[ref] ** (opts.streetCare ?? 1);
         }
         relax(u, v, cost, kind, ref);
       }
@@ -250,7 +260,7 @@ export class SafeRouter {
         hops.push({ kind: 'net', a: u, b: v, line: ref });
       } else {
         const key = kind === 1 ? 'c' + ref : kind === 2 ? 's' + v : kind === 3 ? 'e' + u : 'direct';
-        const est = kind === 1 ? this.dist(u, v)
+        const est = kind === 1 ? this.connEst[ref]
           : Math.hypot(...sub(proj(...pt(v)), proj(...pt(u))));
         hops.push({ kind: 'road', key, from: pt(u), to: pt(v), est });
       }

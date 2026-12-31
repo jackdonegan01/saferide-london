@@ -67,10 +67,10 @@ async function politeFetch(url) {
   }
 }
 
-async function streetLeg(from, to, care) {
+async function streetLeg(from, to, care, wait = STREETS_WAIT) {
   const streets = await Promise.race([
     loadStreets(),
-    new Promise((_, fail) => setTimeout(fail, STREETS_WAIT, new Error('Street map still downloading'))),
+    new Promise((_, fail) => setTimeout(fail, wait, new Error('Street map still downloading'))),
   ]);
   const road = streets.route(from, to, care);
   if (!road) throw new Error('No street route');
@@ -125,8 +125,10 @@ async function brouterLeg(from, to) {
  * On-road geometry between two points: planned on the phone, else OSRM bike,
  * then BRouter, then a straight line. `care` is the mode's streetCare.
  */
+const roadKey = (from, to, care) => [...from, ...to].map((v) => v.toFixed(5)).join(',') + ',' + care;
+
 export async function fetchRoad(from, to, care = 1) {
-  const key = [...from, ...to].map((v) => v.toFixed(5)).join(',') + ',' + care;
+  const key = roadKey(from, to, care);
   if (roadCache.has(key)) return roadCache.get(key);
   const straight = haversine(from, to);
   let result;
@@ -142,6 +144,17 @@ export async function fetchRoad(from, to, care = 1) {
   return result;
 }
 
+/** Like fetchRoad, but only if the street map is already on the phone (else null): no servers. */
+async function localRoad(from, to, care) {
+  const key = roadKey(from, to, care);
+  if (roadCache.has(key)) return roadCache.get(key);
+  const straight = haversine(from, to);
+  let result = straight < 40 ? { coords: [from, to], length: straight, hints: [] } : null;
+  try { result ??= await streetLeg(from, to, care, 0); } catch { return null; }
+  roadCache.set(key, result);
+  return result;
+}
+
 function groupLegs(hops) {
   const legs = [];
   for (const h of hops) {
@@ -150,9 +163,9 @@ function groupLegs(hops) {
       if (last && last.kind === 'net') last.hops.push(h);
       else legs.push({ kind: 'net', hops: [h] });
     } else if (last && last.kind === 'road') {
-      last.to = h.to; last.keys.push(h.key); last.est += h.est;
+      last.to = h.to; last.keys.push(h.key); last.ests.push(h.est); last.est += h.est;
     } else {
-      legs.push({ kind: 'road', from: h.from, to: h.to, keys: [h.key], est: h.est });
+      legs.push({ kind: 'road', from: h.from, to: h.to, keys: [h.key], ests: [h.est], est: h.est });
     }
   }
   return legs;
@@ -171,6 +184,18 @@ function towpathMetres(router, road) {
 /** Plan a route; returns null when no route exists. */
 export async function planRoute(router, from, to, opts) {
   const known = new Map();
+  // The ways onto the network from the start, and off it to the end, are all
+  // measured on the streets first, so a river or a railway between a point and
+  // the routes near it is known before planning, not found one try at a time.
+  const node = (v) => [router.lon[v], router.lat[v]];
+  const measure = async (key, a, b) => {
+    const road = await localRoad(a, b, opts.streetCare);
+    if (road) known.set(key, road.length * (opts.avoidCanals && towpathMetres(router, road) > 60 ? CANAL_AVOID : 1));
+  };
+  await Promise.all([
+    ...router.accessCandidates(...from).map(({ v }) => measure('s' + v, from, node(v))),
+    ...router.accessCandidates(...to).map(({ v }) => measure('e' + v, node(v), to)),
+  ]);
   let legs;
   // Near the river, every street on the far bank can look close in turn, so
   // allow plenty of goes; each one takes a few milliseconds.
@@ -187,11 +212,12 @@ export async function planRoute(router, from, to, opts) {
     let surprised = false;
     for (const l of roadLegs) {
       const towpath = opts.avoidCanals && towpathMetres(router, l.road) > 60;
-      for (const k of l.keys) {
-        if (known.has(k)) continue;
-        known.set(k, (l.road.length / l.keys.length) * (towpath ? CANAL_AVOID : 1));
+      l.keys.forEach((k, i) => {
+        if (known.has(k)) return;
+        // Each hop gets its share of the leg, by how long it looked.
+        known.set(k, (l.road.length * (l.est ? l.ests[i] / l.est : 1 / l.keys.length)) * (towpath ? CANAL_AVOID : 1));
         if (towpath || l.road.length > l.est * 1.7 + 80) surprised = true;
-      }
+      });
     }
     if (!surprised) break;
   }

@@ -22,6 +22,7 @@ import xml.etree.ElementTree as ET
 from collections import defaultdict
 
 import quiet_routes
+import street_links
 
 MAP_ID = "1XlpvN9R-Wg7qZHyezO8y-eVlftr4e0WX"
 KML_URL = f"https://www.google.com/maps/d/kml?mid={MAP_ID}&forcekml=1"
@@ -34,10 +35,12 @@ ROUTABLE = {"protected", "popup", "lane", "shared", "park", "quiet"}
 SNAP_VERTEX = 10       # merge vertices of different lines closer than this
 SNAP_T_JUNCTION = 20   # join a dangling line end onto a nearby line
 MAX_SEGMENT = 60       # densify so connectors can attach mid-line
-CONN_DEAD_END = 350    # dead ends look this far for a road hop to another line
-CONN_SAMPLE = 150      # every SAMPLE_EVERY metres along a line, look this far
+CONN_DEAD_END = 800    # dead ends look this far, riding the streets, for a road hop to another line
+CONN_SAMPLE = 800      # every SAMPLE_EVERY metres along a line, look this far
 SAMPLE_EVERY = 200
-CONN_ISLAND = 1500     # isolated pieces of network get one hop this long
+CROW_DEAD_END = 350    # points that aren't on a street look this far as the crow flies
+CROW_SAMPLE = 150
+CONN_ISLAND = 1500     # isolated pieces of network get one hop this long (as the crow flies)
 
 # Local equirectangular projection centred on London; plenty accurate at city scale.
 LAT0, LON0 = 51.5, -0.1
@@ -207,8 +210,9 @@ class Grid:
                 yield from self.d.get((cx, cy), ())
 
 
-def build_network(lines, links=()):
-    """`links`: pairs of lon/lat points that should have a road hop between them."""
+def build_network(lines, links=(), streets=None):
+    """`links`: pairs of lon/lat points that should have a road hop between them.
+    `streets`: the street map (quiet_routes.Streets), for finding and measuring road hops."""
     routable = [ln for ln in lines if ln["cat"] in ROUTABLE]
     names = sorted({ln["name"] for ln in routable})
     name_idx = {n: i for i, n in enumerate(names)}
@@ -380,14 +384,14 @@ def build_network(lines, links=()):
         a, b = node_at(p), node_at(q)
         if a is not None and b is not None and a != b:
             extra.append((min(a, b), max(a, b)))
-    connectors = build_connectors(nodes, edges, extra)
+    connectors = build_connectors(nodes, edges, extra, streets)
 
     flat_nodes = []
     for x, y in nodes:
         lon, lat = unproj(x, y)
         flat_nodes += [round(lon * 1e5), round(lat * 1e5)]
     flat_edges = [v for e in edges for v in e]
-    flat_conn = [v for c in connectors for v in c]
+    flat_conn = [v for a, b, _, _ in connectors for v in (a, b)]
     dump("network.json", {
         "scale": 1e5,
         "nodes": flat_nodes,
@@ -395,6 +399,10 @@ def build_network(lines, links=()):
         "lines": line_meta,
         "names": names,
         "connectors": flat_conn,
+        # Each road hop's length riding the streets (0: not known), and how
+        # busy those streets are (average streets.json cost per metre × 100).
+        "connLen": [round(m) for _, _, m, _ in connectors],
+        "connBusy": [round(b * 100) for _, _, _, b in connectors],
     })
     print(f"graph: {len(nodes)} nodes, {len(edges)} edges, "
           f"{len(connectors)} connectors", file=sys.stderr)
@@ -428,13 +436,19 @@ def point_seg(x, y, a, b):
     return t, math.hypot(x - px, y - py), px, py
 
 
-def build_connectors(nodes, edges, extra=()):
-    """Road hops between lines that don't touch on the network.
+def build_connectors(nodes, edges, extra=(), streets=None):
+    """Road hops between lines that don't touch on the network, as
+    (a, b, metres, busyness); metres is 0 where it isn't known.
 
     A connector a-b is added only when the network itself doesn't already link
-    a and b by a reasonably short path (`extra` ones always are). The app
-    fetches real on-road geometry for any connector a route uses.
+    a and b by a reasonably short path (`extra` ones always are). With the
+    street map, they're found by riding out along the streets (street_links.py),
+    so they never jump a river or a railway; points that aren't on a street look
+    as the crow flies. The app fetches real on-road geometry for any connector
+    a route uses.
     """
+    links = street_links.StreetLinks(streets, nodes) if streets else None
+    found = {}  # (a, b) -> (metres, busyness) where riding the streets found it
     adj = defaultdict(list)
     line_of = {}
     for a, b, lm in edges:
@@ -464,28 +478,34 @@ def build_connectors(nodes, edges, extra=()):
 
     out = set(extra)
 
-    def connect(src, radius, max_links):
+    def connect(src, radius, crow, max_links):
         x, y = nodes[src]
+        if not (links and links.attached(src)):
+            radius = crow
         reach = net_dist(src, radius * 3 + 100)
         best_per_line = {}
-        for v in grid.near(x, y, radius):
-            if v == src:
-                continue
-            d = math.dist(nodes[src], nodes[v])
-            if d > radius or d < 1:
+        if links and links.attached(src):
+            near = links.reach(src, radius).items()
+        else:
+            near = [(v, (math.dist(nodes[src], nodes[v]), None)) for v in grid.near(x, y, radius)]
+        for v, (d, busy) in near:
+            if v == src or d < 1 or d > radius or v not in line_of:
                 continue
             nd = reach.get(v)
-            if nd is not None and nd < d * 2.5 + 60:
+            if nd is not None and nd < d * 2 + 60:
                 continue  # already well linked
             lm = line_of[v]
             if lm not in best_per_line or d < best_per_line[lm][0]:
-                best_per_line[lm] = (d, v)
-        for d, v in sorted(best_per_line.values())[:max_links]:
-            out.add((src, v) if src < v else (v, src))
+                best_per_line[lm] = (d, v, busy)
+        for d, v, busy in sorted(best_per_line.values())[:max_links]:
+            k = (src, v) if src < v else (v, src)
+            out.add(k)
+            if busy is not None:
+                found[k] = (d, busy)
 
     dead_ends = [n for n, nb in adj.items() if len({v for v, _ in nb}) == 1]
     for n in dead_ends:
-        connect(n, CONN_DEAD_END, 4)
+        connect(n, CONN_DEAD_END, CROW_DEAD_END, 4)
 
     # Periodic samples along lines link up roughly parallel routes.
     visited = set()
@@ -498,7 +518,7 @@ def build_connectors(nodes, edges, extra=()):
         while stack:
             u, acc = stack.pop()
             if acc >= SAMPLE_EVERY:
-                connect(u, CONN_SAMPLE, 2)
+                connect(u, CONN_SAMPLE, CROW_SAMPLE, 2)
                 acc = 0.0
             for v, w in adj[u]:
                 if v not in visited:
@@ -538,7 +558,16 @@ def build_connectors(nodes, edges, extra=()):
             _, u, v = best
             out.add((u, v) if u < v else (v, u))
             parent[find(u)] = find(v)
-    return sorted(out)
+
+    result = []
+    for a, b in sorted(out):
+        m = found.get((a, b))
+        if m is None and links and links.attached(a) and links.attached(b):
+            m = links.measure(a, b, min(3000, math.dist(nodes[a], nodes[b]) * 3 + 300))
+            if m is None:
+                continue  # the streets don't go there (a river, a railway): not a hop at all
+        result.append((a, b, *(m or (0, 1.0))))
+    return result
 
 
 def main():
@@ -546,11 +575,12 @@ def main():
     lines, ltns = parse(kml)
     print(f"parsed {len(lines)} lines, {len(ltns)} LTN polygons", file=sys.stderr)
     mapped = [ln["lonlat"] for ln in lines if ln["cat"] in ROUTABLE]
-    quiet, links = quiet_routes.quiet_lines(quiet_routes.load_kml(sys.argv[2] if len(sys.argv) > 2 else None), mapped)
+    streets = quiet_routes.Streets()
+    quiet, links = quiet_routes.quiet_lines(quiet_routes.load_kml(sys.argv[2] if len(sys.argv) > 2 else None), mapped, streets)
     print(f"added {len(quiet)} quiet streets, {len(links)} road links between them", file=sys.stderr)
     lines += quiet
     write_display(lines, ltns)
-    build_network(lines, links)
+    build_network(lines, links, streets)
 
 
 if __name__ == "__main__":
