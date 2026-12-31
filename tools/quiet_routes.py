@@ -3,7 +3,10 @@
 They come from Jon Stone's London Cycle Routes map, of rides along quiet
 back streets (each one filmed for his YouTube channel). Each ride is matched onto the street map
 (data/streets.json), so it follows the real streets with their names and
-one-way rules. Busy roads are left out, and so is anything SafeCycleLDN
+one-way rules. Where a ride goes against the flow of a one-way street that
+the map doesn't record a cycle exemption on, the ride is trusted: that stretch
+is taken to be a contraflow the map hasn't got yet, and can be ridden both
+ways. Busy roads are left out, and so is anything SafeCycleLDN
 already has. What's left becomes "quiet" lines, one per stretch of street,
 and those that stop at a SafeCycleLDN line are joined onto it. Where a ride
 leaves the street map (a path it doesn't open to bikes, a private road), the
@@ -34,7 +37,8 @@ MIN_PIECE = 15   # shorter leftovers are dropped
 BUSY = 1.5       # streets.json cost above this (secondary roads and busier) isn't quiet
 LINK_MAX = 2000  # a ride's stretch of busy road up to this long links the quiet streets either side
 FILL_MAX = 2000  # where a ride leaves the street map for up to this far, its own line fills the gap
-ONE_WAY_NEAR = 12  # a gap that mostly runs this close along a one-way street, the wrong way, isn't filled
+AGAINST = 4      # riding a one-way street the other way costs this many times as much to match,
+                 # so it's only matched where the ride clearly does it
 
 LAT0, LON0 = 51.5, -0.1
 KX = 111320 * math.cos(math.radians(LAT0))
@@ -194,10 +198,8 @@ def match(ride, st):
             L = sum(math.dist(p, q) for p, q in zip(pts, pts[1:]))
             mean = sum(ds) / len(ds)
             w = L * (1 + (mean / OFF_TRACE) ** 2) + 1
-            if st.flags[e] & FWD:
-                adj[st.a[e]].append((st.b[e], e, True, w))
-            if st.flags[e] & BACK:
-                adj[st.b[e]].append((st.a[e], e, False, w))
+            adj[st.a[e]].append((st.b[e], e, True, w if st.flags[e] & FWD else w * AGAINST))
+            adj[st.b[e]].append((st.a[e], e, False, w if st.flags[e] & BACK else w * AGAINST))
             for v in (st.a[e], st.b[e]):
                 if v not in prog:
                     hit = tix.nearest(st.xy[v], CORRIDOR)
@@ -297,7 +299,7 @@ def quiet_lines(kml_bytes, mapped, st=None):
     # Cut each street, and each gap's own line, into the parts SafeCycleLDN doesn't have.
     pieces = []  # {pts, name, oneway, ends: [node or None, node or None]}
 
-    def cut(shape, a, b, name, oneway, backwards=False):
+    def cut(shape, a, b, name, oneway, backwards=False, exact=True):
         pts = densify(shape, 5)
         free = []
         for i, p in enumerate(pts):
@@ -319,34 +321,22 @@ def quiet_lines(kml_bytes, mapped, st=None):
             # A short leftover beside a SafeCycleLDN line is dropped; a short
             # street between two others (a junction's carriageway) isn't.
             if None not in ends or sum(math.dist(p, q) for p, q in zip(seg, seg[1:])) >= MIN_PIECE:
-                pieces.append({"pts": seg, "name": name, "oneway": oneway, "ends": ends})
+                pieces.append({"pts": seg, "name": name, "oneway": oneway, "ends": ends, "exact": exact})
             i = j + 1
 
-    for e in used:
+    for e, ridden in used.items():
         if st.cost[e] <= BUSY:
-            cut(st.shape[e], st.a[e], st.b[e], st.names[st.name[e]], st.flags[e] & 3 != 3, st.flags[e] & 3 == BACK)
+            # One-way, unless a ride went against the flow: then it's both ways.
+            oneway = st.flags[e] & 3 != 3 and not ridden & ~st.flags[e] & 3
+            cut(st.shape[e], st.a[e], st.b[e], st.names[st.name[e]], oneway, oneway and st.flags[e] & 3 == BACK)
 
-    # Gaps get the ride's own line, trusting the ride (a path, a private road),
-    # except where it rides along a one-way street the way the map says bikes
-    # can't go: that's the map's call, not the ride's.
-    one_way = SegIndex(40)
-    for e in range(len(st.a)):
-        if st.flags[e] & 3 != 3:
-            sh = st.shape[e] if st.flags[e] & FWD else st.shape[e][::-1]
-            for p, q in zip(sh, sh[1:]):
-                one_way.add(p, q, (q[0] - p[0], q[1] - p[1]))
+    # Gaps get the ride's own line, trusting the ride (a path, a private road).
     filled = set()
     for a, b, pts, name in fills:
-        against = 0
-        for p, q in zip(pts, pts[1:]):
-            d = (q[0] - p[0], q[1] - p[1])
-            hit = one_way.nearest(p, ONE_WAY_NEAR, d) or one_way.nearest(p, ONE_WAY_NEAR, (-d[0], -d[1]))
-            if hit and hit[1][0] * d[0] + hit[1][1] * d[1] < 0:
-                against += 1
         key = (min(a, b), max(a, b))
-        if against < len(pts) / 2 and key not in filled:  # several rides through the same gap: the first one's line
+        if key not in filled:  # several rides through the same gap: the first one's line
             filled.add(key)
-            cut(pts, a, b, name, False)
+            cut(pts, a, b, name, False, exact=False)
 
     lines = []
     for pc in merge(pieces):
@@ -359,7 +349,8 @@ def quiet_lines(kml_bytes, mapped, st=None):
                     pts.insert(0, hit[2])
                 else:
                     pts.append(hit[2])
-        lines.append({"cat": "quiet", "name": pc["name"], "desc": "", "oneway": pc["oneway"],
+        # "exact": all on the street map's own lines, so its junctions line up exactly with its neighbours'.
+        lines.append({"cat": "quiet", "name": pc["name"], "desc": "", "oneway": pc["oneway"], "exact": pc["exact"],
                       "lonlat": [unproj(*p) for p in pts]})
     return lines, sorted(links)
 
@@ -415,7 +406,7 @@ def merge(pieces):
         if done[i]:
             continue
         done[i] = True
-        pts, name, oneway = list(pc["pts"]), pc["name"], pc["oneway"]
+        pts, name, oneway, exact = list(pc["pts"]), pc["name"], pc["oneway"], pc["exact"]
         ends = list(pc["ends"])
         for side in (1, 0):  # grow forwards from the tail, then backwards from the head
             while True:
@@ -432,10 +423,11 @@ def merge(pieces):
                 seg = other["pts"] if k == (0 if side == 1 else 1) else other["pts"][::-1]
                 far = other["ends"][1 - k]
                 done[j] = True
+                exact = exact and other["exact"]
                 if side == 1:
                     pts += seg[1:]
                 else:
                     pts = seg[:-1] + pts
                 ends[side] = far
-        out.append({"pts": pts, "name": name, "oneway": oneway})
+        out.append({"pts": pts, "name": name, "oneway": oneway, "exact": exact})
     return out

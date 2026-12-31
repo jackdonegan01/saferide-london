@@ -33,6 +33,8 @@ ROUTABLE = {"protected", "popup", "lane", "shared", "park", "quiet"}
 
 # Graph tuning, all in metres.
 SNAP_VERTEX = 10       # merge vertices of different lines closer than this
+SNAP_STREET = 1        # quiet streets drawn on the street map's own lines share their junctions
+                       # exactly, so they only merge points this close: small junctions keep their shape
 SNAP_T_JUNCTION = 20   # join a dangling line end onto a nearby line
 MAX_SEGMENT = 60       # densify so connectors can attach mid-line
 CONN_DEAD_END = 800    # dead ends look this far, riding the streets, for a road hop to another line
@@ -239,7 +241,7 @@ def build_network(lines, links=(), streets=None):
         xy = rdp([proj(*p) for p in ln["lonlat"]], 1.5)
         path = []
         for x, y in xy:
-            v = vertex(x, y, SNAP_VERTEX)
+            v = vertex(x, y, SNAP_STREET if ln.get("exact") else SNAP_VERTEX)
             if not path or path[-1] != v:
                 path.append(v)
         if len(path) >= 2:
@@ -563,7 +565,8 @@ def build_connectors(nodes, edges, extra=(), streets=None):
     for a, b in sorted(out):
         m = found.get((a, b))
         if m is None and links and links.attached(a) and links.attached(b):
-            m = links.measure(a, b, min(3000, math.dist(nodes[a], nodes[b]) * 3 + 300))
+            limit = min(3000, math.dist(nodes[a], nodes[b]) * 3 + 300)
+            m = links.measure(a, b, limit) or links.measure(b, a, limit)  # either way: one-way streets
             if m is None:
                 continue  # the streets don't go there (a river, a railway): not a hop at all
         result.append((a, b, *(m or (0, 1.0))))
