@@ -336,6 +336,7 @@ body.previewing .launch-credit.is-compact, body.navigating .launch-credit.is-com
 /* Credit for the route data, in the Map key. */
 .source-card { background: var(--surface); border-radius: 12px; padding: 12px 14px 10px; font-size: 13px; color: var(--muted); line-height: 1.45; }
 .source-card p { margin: 6px 0 0; }
+.source-card + .source-card { margin-top: 10px; }
 .source-name { font-size: 15px; font-weight: 700; color: var(--ink); }
 .source-by { margin-top: 2px; color: var(--ink); }
 .btn-coffee { width: 100%; margin-top: 12px; background: #ffdd00; color: #14213d; font-size: 14px; text-decoration: none; }

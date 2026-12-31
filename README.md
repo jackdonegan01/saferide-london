@@ -1,8 +1,8 @@
 # SafeRide London
 
-A cycle navigation web app for London that routes along the protected and low-traffic routes in the [SafeCycleLDN map](https://www.google.com/maps/d/viewer?mid=1XlpvN9R-Wg7qZHyezO8y-eVlftr4e0WX) by Aydin Crouch (with additions by Jon Stone and Stephen Biggins), plus quiet streets through the gaps between them, and uses roads only to bridge what's left.
+A cycle navigation web app for London that routes along the protected and low-traffic routes in the [SafeCycleLDN map](https://www.google.com/maps/d/viewer?mid=1XlpvN9R-Wg7qZHyezO8y-eVlftr4e0WX) by Aydin Crouch (with additions by Jon Stone and Stephen Biggins), plus quiet streets through the gaps between them from Jon Stone's [London Cycle Routes map](https://www.google.com/maps/d/viewer?mid=1h9Hxm57fPvZmcuSXajM_Wu0G0s6f_bs), and uses roads only to bridge what's left.
 
-The map's data is used with Aydin's permission, for this app as long as it's free and makes no money. That permission doesn't pass on to forks or copies.
+The SafeCycleLDN map's data is used with Aydin's permission, for this app as long as it's free and makes no money. That permission doesn't pass on to forks or copies.
 
 **Live:** https://jackdonegan01.github.io/saferide-london/ (GitHub Pages, redeployed on every push to `main`)
 
@@ -21,7 +21,7 @@ Then open http://localhost:8173. Geolocation works on `localhost`. On a phone, u
   - `display.json`: every line, including planned and under-construction routes, used for drawing.
   - `ltn.json`: Low Traffic Neighbourhood polygons.
 
-  It also adds quiet streets that fill the gaps between the map's routes (`tools/quiet_routes.py`). They come from a second Google map of rides along quiet back streets. Each ride is matched onto the street map (`data/streets.json`), so it follows real streets, with their names and one-way rules. Busy roads (secondary roads and up) and anything the SafeCycleLDN map already has are left out. A short stretch of busy road that a ride uses between two quiet streets becomes a road hop. They're drawn and routed like the map's own lines, as "Quiet street".
+  It also adds quiet streets that fill the gaps between the map's routes (`tools/quiet_routes.py`). They come from Jon Stone's London Cycle Routes map, of rides along quiet back streets. Each ride is matched onto the street map (`data/streets.json`), so it follows real streets, with their names and one-way rules. Busy roads (secondary roads and up) and anything the SafeCycleLDN map already has are left out. A short stretch of busy road that a ride uses between two quiet streets becomes a road hop. They're drawn and routed like the map's own lines, as "Quiet street".
 
   A GitHub Actions job (`.github/workflows/refresh-data.yml`) runs it every Monday and commits the result if the Google map has changed. To refresh sooner, run it by hand from the repo's Actions tab, or locally: `python3 tools/build_data.py`.
 - **`tools/build_streets.py`** builds `data/streets.json` from Geofabrik's Greater London OpenStreetMap extract: every street and path a bike may use, cut at junctions, with its shape, name, which way it can be ridden, and a cost per metre (a cycle track 1, quiet streets a little more, main roads up to 3.4; painted lanes and bus lanes bring a road's cost down). Footways are left out unless cycling is allowed on them, and so are bits that can't be reached without riding the wrong way down a one-way street. About 3 MB compressed. The same Actions job rebuilds it on the first Monday of each month; locally it needs `pip install osmium`.

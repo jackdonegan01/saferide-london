@@ -1,7 +1,7 @@
 """Quiet streets that fill the gaps between SafeCycleLDN's routes.
 
-They come from a second Google map, of recorded rides along quiet back
-streets. Each ride is matched onto the street map
+They come from Jon Stone's London Cycle Routes map, of rides along quiet
+back streets (each one filmed for his YouTube channel). Each ride is matched onto the street map
 (data/streets.json), so it follows the real streets with their names and
 one-way rules. Busy roads are left out, and so is anything SafeCycleLDN
 already has. What's left becomes "quiet" lines, one per stretch of street,
