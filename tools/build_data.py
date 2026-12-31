@@ -376,7 +376,7 @@ def build_network(lines, links=(), streets=None):
 
     def node_at(lonlat):
         x, y = proj(*lonlat)
-        near = [(math.hypot(nodes[i][0] - x, nodes[i][1] - y), i) for i in ngrid.near(x, y, 15)]
+        near = [(math.hypot(nodes[i][0] - x, nodes[i][1] - y), i) for i in ngrid.near(x, y, 30)]
         return min(near)[1] if near else None
 
     extra = []

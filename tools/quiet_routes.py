@@ -5,7 +5,9 @@ back streets (each one filmed for his YouTube channel). Each ride is matched ont
 (data/streets.json), so it follows the real streets with their names and
 one-way rules. Busy roads are left out, and so is anything SafeCycleLDN
 already has. What's left becomes "quiet" lines, one per stretch of street,
-and those that stop at a SafeCycleLDN line are joined onto it.
+and those that stop at a SafeCycleLDN line are joined onto it. Where a ride
+leaves the street map (a path it doesn't open to bikes, a private road), the
+ride's own line fills the gap.
 """
 import heapq
 import json
@@ -30,7 +32,9 @@ COVERED = 20     # a street within this of a SafeCycleLDN line, and alongside it
 JOIN = 40        # a quiet street stopping this close to a SafeCycleLDN line is joined onto it
 MIN_PIECE = 15   # shorter leftovers are dropped
 BUSY = 1.5       # streets.json cost above this (secondary roads and busier) isn't quiet
-LINK_MAX = 600   # a ride's stretch of busy road up to this long links the quiet streets either side
+LINK_MAX = 2000  # a ride's stretch of busy road up to this long links the quiet streets either side
+FILL_MAX = 2000  # where a ride leaves the street map for up to this far, its own line fills the gap
+ONE_WAY_NEAR = 12  # a gap that mostly runs this close along a one-way street, the wrong way, isn't filled
 
 LAT0, LON0 = 51.5, -0.1
 KX = 111320 * math.cos(math.radians(LAT0))
@@ -164,7 +168,10 @@ class Streets:
 
 
 def match(ride, st):
-    """The streets a ride follows, in order, as (edge, forwards) pairs."""
+    """The streets a ride follows, in order, as (edge, forwards) pairs, and the
+    gaps where it leaves them (a path the street map doesn't open to bikes, a
+    private road, a one-way street ridden the other way): (junction before,
+    junction after, the ride's own points in between, where in the path)."""
     trace = densify(ride, SAMPLE)
     tix = SegIndex(40)
     for i, (p, q) in enumerate(zip(trace, trace[1:])):
@@ -196,7 +203,7 @@ def match(ride, st):
                     hit = tix.nearest(st.xy[v], CORRIDOR)
                     prog[v], gap[v] = hit[1], hit[0]
     if not prog:
-        return []
+        return [], []
 
     def dijkstra(src, goal):
         dist, prev = {src: 0.0}, {}
@@ -226,10 +233,10 @@ def match(ride, st):
     last = len(trace) - 2
     ends = [v for v in prog if gap[v] < 25]
     if not ends:
-        return []
+        return [], []
     start = min(ends, key=lambda v: (prog[v], gap[v]))
     goal = max(ends, key=lambda v: (prog[v], -gap[v]))
-    out = []
+    out, gaps = [], []
     # Where the ride leaves the street map (or rides a way the map says it
     # can't), carry on from the first junction past the gap.
     while True:
@@ -243,7 +250,8 @@ def match(ride, st):
         if not after:
             break
         start = min(after, key=lambda v: (prog[v], gap[v]))
-    return out
+        gaps.append((far, start, trace[prog[far] + 1:prog[start] + 1], len(out)))
+    return out, gaps
 
 
 def quiet_lines(kml_bytes, mapped, st=None):
@@ -252,9 +260,15 @@ def quiet_lines(kml_bytes, mapped, st=None):
     links: the short stretches of busy road a ride uses between quiet streets,
     as pairs of lon/lat ends, so the network knows the way carries on there."""
     st = st or Streets()
-    used, links = {}, set()
+    used, links, fills = {}, set(), []
     for ride in rides(kml_bytes):
-        path = match(ride, st)
+        path, gaps = match(ride, st)
+        for a, b, between, at in gaps:
+            pts = [st.xy[a]] + between + [st.xy[b]]
+            if sum(math.dist(p, q) for p, q in zip(pts, pts[1:])) <= FILL_MAX:
+                into = path[at - 1] if at > 0 else None
+                onto = path[at] if at < len(path) else None
+                fills.append((a, b, pts, fill_name(st, pts, into, onto)))
         for e, fwd in path:
             used[e] = used.get(e, 0) | (FWD if fwd else BACK)
         i = 0
@@ -280,12 +294,11 @@ def quiet_lines(kml_bytes, mapped, st=None):
         for a, b in zip(pts, pts[1:]):
             scl.add(a, b)
 
-    # Cut each street into the parts SafeCycleLDN doesn't have.
+    # Cut each street, and each gap's own line, into the parts SafeCycleLDN doesn't have.
     pieces = []  # {pts, name, oneway, ends: [node or None, node or None]}
-    for e in used:
-        if st.cost[e] > BUSY:
-            continue
-        pts = densify(st.shape[e], 5)
+
+    def cut(shape, a, b, name, oneway, backwards=False):
+        pts = densify(shape, 5)
         free = []
         for i, p in enumerate(pts):
             q = pts[min(i + 1, len(pts) - 1)] if i < len(pts) - 1 else p
@@ -300,13 +313,40 @@ def quiet_lines(kml_bytes, mapped, st=None):
             while j + 1 < len(pts) and free[j + 1]:
                 j += 1
             seg = pts[i:j + 1]
-            ends = [st.a[e] if i == 0 else None, st.b[e] if j == len(pts) - 1 else None]
-            if st.flags[e] & 3 == BACK:  # one-way streets run the way they can be ridden
+            ends = [a if i == 0 else None, b if j == len(pts) - 1 else None]
+            if backwards:  # one-way streets run the way they can be ridden
                 seg, ends = seg[::-1], ends[::-1]
-            if sum(math.dist(p, q) for p, q in zip(seg, seg[1:])) >= MIN_PIECE:
-                pieces.append({"pts": seg, "name": st.names[st.name[e]],
-                               "oneway": st.flags[e] & 3 != 3, "ends": ends})
+            # A short leftover beside a SafeCycleLDN line is dropped; a short
+            # street between two others (a junction's carriageway) isn't.
+            if None not in ends or sum(math.dist(p, q) for p, q in zip(seg, seg[1:])) >= MIN_PIECE:
+                pieces.append({"pts": seg, "name": name, "oneway": oneway, "ends": ends})
             i = j + 1
+
+    for e in used:
+        if st.cost[e] <= BUSY:
+            cut(st.shape[e], st.a[e], st.b[e], st.names[st.name[e]], st.flags[e] & 3 != 3, st.flags[e] & 3 == BACK)
+
+    # Gaps get the ride's own line, trusting the ride (a path, a private road),
+    # except where it rides along a one-way street the way the map says bikes
+    # can't go: that's the map's call, not the ride's.
+    one_way = SegIndex(40)
+    for e in range(len(st.a)):
+        if st.flags[e] & 3 != 3:
+            sh = st.shape[e] if st.flags[e] & FWD else st.shape[e][::-1]
+            for p, q in zip(sh, sh[1:]):
+                one_way.add(p, q, (q[0] - p[0], q[1] - p[1]))
+    filled = set()
+    for a, b, pts, name in fills:
+        against = 0
+        for p, q in zip(pts, pts[1:]):
+            d = (q[0] - p[0], q[1] - p[1])
+            hit = one_way.nearest(p, ONE_WAY_NEAR, d) or one_way.nearest(p, ONE_WAY_NEAR, (-d[0], -d[1]))
+            if hit and hit[1][0] * d[0] + hit[1][1] * d[1] < 0:
+                against += 1
+        key = (min(a, b), max(a, b))
+        if against < len(pts) / 2 and key not in filled:  # several rides through the same gap: the first one's line
+            filled.add(key)
+            cut(pts, a, b, name, False)
 
     lines = []
     for pc in merge(pieces):
@@ -322,6 +362,38 @@ def quiet_lines(kml_bytes, mapped, st=None):
         lines.append({"cat": "quiet", "name": pc["name"], "desc": "", "oneway": pc["oneway"],
                       "lonlat": [unproj(*p) for p in pts]})
     return lines, sorted(links)
+
+
+def fill_name(st, pts, into, onto):
+    """A gap's own line takes the name of the street it carries straight on
+    from (a private stretch of the same road), or straight onto; else none."""
+    def heading(p, q):
+        return math.degrees(math.atan2(q[1] - p[1], q[0] - p[0]))
+
+    def along(shape, at_end, toward):
+        # The way this street runs over its last (or first) 30 m before the gap,
+        # compared with the gap's own line there.
+        pts = shape[::-1] if at_end else shape
+        k, run = 1, 0.0
+        while k < len(pts) - 1 and run + math.dist(pts[k - 1], pts[k]) < 30:
+            run += math.dist(pts[k - 1], pts[k])
+            k += 1
+        h = heading(pts[k], pts[0]) if at_end else heading(pts[0], pts[k])
+        return abs((h - toward + 540) % 360 - 180) < 35
+
+    first = heading(pts[0], pts[min(3, len(pts) - 1)])
+    last = heading(pts[max(0, len(pts) - 4)], pts[-1])
+    if into:
+        e, fwd = into
+        sh = st.shape[e] if fwd else st.shape[e][::-1]
+        if st.names[st.name[e]] and along(sh, True, first):
+            return st.names[st.name[e]]
+    if onto:
+        e, fwd = onto
+        sh = st.shape[e] if fwd else st.shape[e][::-1]
+        if st.names[st.name[e]] and along(sh, False, last):
+            return st.names[st.name[e]]
+    return ""
 
 
 def merge(pieces):
